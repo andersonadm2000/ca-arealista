@@ -940,8 +940,7 @@ function fireMissile(){
     ms.m.position.y-=2.5;
     ms.m.position.x+=Math.sign(tgt.position.x-player.position.x)*3;
     ms.trailT=0;
-    beep(300,0.5,'sawtooth',0.13,1400);
-    noiseBurst(0.35,0.2,1600);
+    playSfx('missile',0.95,1);
     floater('Míssil lançado — alvo travado!','#FFB03A');
     return;
   }
@@ -1361,8 +1360,33 @@ function updateHUD(){
   el.alt.textContent=Math.max(0,Math.round(player.position.y*3));
 }
 
-/* ---------- áudio (Web Audio, sem arquivos) ---------- */
+/* ---------- áudio: amostras reais (arquivos) + motor/UI por código ---------- */
 var AC=null,engineOsc=null,engineGain=null,engineFilt=null,soundOn=true;
+var SFX={};
+function sfxRegister(name,mp3,ogg){
+  var a=document.createElement('audio');a.preload='auto';a.src=mp3;
+  // usa ogg onde o navegador suporta (melhor compressão); mp3 é o fallback universal
+  if(a.canPlayType&&a.canPlayType('audio/ogg; codecs="vorbis"')==='probably')a.src=ogg;
+  a.volume=1;SFX[name]=a;
+}
+try{
+  sfxRegister('shotPlayer','audio/shot-player.mp3','audio/shot-player.ogg');
+  sfxRegister('shotEnemy','audio/shot-enemy.mp3','audio/shot-enemy.ogg');
+  sfxRegister('explosion','audio/explosion.mp3','audio/explosion.ogg');
+  sfxRegister('explosionBig','audio/explosion-big.mp3','audio/explosion-big.ogg');
+  sfxRegister('missile','audio/missile.mp3','audio/missile.ogg');
+}catch(e){SFX={};}
+function playSfx(name,vol,rate){
+  if(!soundOn)return;
+  var a=SFX[name];if(!a)return;
+  // tiro pode repetir rápido: reinicia o mesmo elemento (corta o anterior, como no som de canhão)
+  try{
+    a.pause();a.currentTime=0;
+    if(rate)a.playbackRate=rate;
+    a.volume=Math.max(0,Math.min(1,vol==null?1:vol));
+    var pr=a.play();if(pr&&pr.catch)pr.catch(function(){});
+  }catch(e){}
+}
 function initAudio(){
   if(AC)return;
   try{
@@ -1570,7 +1594,7 @@ function secretTick(kind){
 bindToggle('tglInk',true,applyInk);
 bindToggle('tglBloom',true,function(on){applyBloom(on);secretTick('B');});
 bindToggle('tglSkel',false,function(on){applySkel(on);secretTick('S');});
-bindToggle('tglSound',true,function(on){soundOn=on;if(engineGain)engineGain.gain.value=on&&playing?0.05:0;});
+bindToggle('tglSound',true,function(on){soundOn=on;if(!on)Object.keys(SFX).forEach(function(k){try{SFX[k].pause();SFX[k].currentTime=0;}catch(e){}});if(engineGain)engineGain.gain.value=on&&playing?0.05:0;});
 
 /* ---------- shader Ultra (definitivo, desligado por padrão) ---------- */
 var ultraOn=false,ultraRT=null,ultraScene=null,ultraCam=null,ultraMat=null;
@@ -1763,7 +1787,7 @@ function explodeAt(pos,big){
   spawnBurst(pos,16,0x8a97a8,big?12:8,2.2,6,1);
   var s=glowSprite(0xffd75e,big?34:18,0.95);s.position.copy(pos);scene.add(s);
   burstPool.push({s:s,v:new THREE.Vector3(),life:0.35,max:0.35,grow:big?90:50,drag:0.8,grav:0,isFlash:true});
-  noiseBurst(big?0.8:0.45,big?0.5:0.3,700);
+  playSfx(big?'explosionBig':'explosion',big?1:0.85,0.97+Math.random()*0.06);
   shake=Math.min(1.4,shake+(big?0.7:0.3));
 }
 function damage(amount){
@@ -1881,7 +1905,7 @@ function playerShoot(dt){
     tmpV2.copy(fwd);
     fireBullet(bullets,tmpV,tmpV2,300,1.6);
   });
-  beep(880,0.09,'square',0.07,220);
+  playSfx('shotPlayer',0.9,0.96+Math.random()*0.08);
 }
 
 /* ---------- loop principal ---------- */
@@ -2045,7 +2069,7 @@ function animate(now){
       for(var bi3=0;bi3<2;bi3++){
         fireBullet(eBullets,tmpV2.clone().add(tmpV3.set(bi3?2.2:-2.2,0,0)),tmpV,150,2.6);
       }
-      beep(420,0.08,'square',0.03,180);
+      playSfx('shotEnemy',0.35,0.95+Math.random()*0.1);
     }
     var distP=e.position.distanceTo(player.position);
     if(playing&&distP<760){

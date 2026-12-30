@@ -65,8 +65,7 @@ function fireMissile(){
     ms.m.position.y-=2.5;
     ms.m.position.x+=Math.sign(tgt.position.x-player.position.x)*3;
     ms.trailT=0;
-    beep(300,0.5,'sawtooth',0.13,1400);
-    noiseBurst(0.35,0.2,1600);
+    playSfx('missile',0.95,1);
     floater('Míssil lançado — alvo travado!','#FFB03A');
     return;
   }

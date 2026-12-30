@@ -1,5 +1,30 @@
-/* ---------- áudio (Web Audio, sem arquivos) ---------- */
+/* ---------- áudio: amostras reais (arquivos) + motor/UI por código ---------- */
 var AC=null,engineOsc=null,engineGain=null,engineFilt=null,soundOn=true;
+var SFX={};
+function sfxRegister(name,mp3,ogg){
+  var a=document.createElement('audio');a.preload='auto';a.src=mp3;
+  // usa ogg onde o navegador suporta (melhor compressão); mp3 é o fallback universal
+  if(a.canPlayType&&a.canPlayType('audio/ogg; codecs="vorbis"')==='probably')a.src=ogg;
+  a.volume=1;SFX[name]=a;
+}
+try{
+  sfxRegister('shotPlayer','audio/shot-player.mp3','audio/shot-player.ogg');
+  sfxRegister('shotEnemy','audio/shot-enemy.mp3','audio/shot-enemy.ogg');
+  sfxRegister('explosion','audio/explosion.mp3','audio/explosion.ogg');
+  sfxRegister('explosionBig','audio/explosion-big.mp3','audio/explosion-big.ogg');
+  sfxRegister('missile','audio/missile.mp3','audio/missile.ogg');
+}catch(e){SFX={};}
+function playSfx(name,vol,rate){
+  if(!soundOn)return;
+  var a=SFX[name];if(!a)return;
+  // tiro pode repetir rápido: reinicia o mesmo elemento (corta o anterior, como no som de canhão)
+  try{
+    a.pause();a.currentTime=0;
+    if(rate)a.playbackRate=rate;
+    a.volume=Math.max(0,Math.min(1,vol==null?1:vol));
+    var pr=a.play();if(pr&&pr.catch)pr.catch(function(){});
+  }catch(e){}
+}
 function initAudio(){
   if(AC)return;
   try{

@@ -5,7 +5,7 @@ function explodeAt(pos,big){
   spawnBurst(pos,16,0x8a97a8,big?12:8,2.2,6,1);
   var s=glowSprite(0xffd75e,big?34:18,0.95);s.position.copy(pos);scene.add(s);
   burstPool.push({s:s,v:new THREE.Vector3(),life:0.35,max:0.35,grow:big?90:50,drag:0.8,grav:0,isFlash:true});
-  noiseBurst(big?0.8:0.45,big?0.5:0.3,700);
+  playSfx(big?'explosionBig':'explosion',big?1:0.85,0.97+Math.random()*0.06);
   shake=Math.min(1.4,shake+(big?0.7:0.3));
 }
 function damage(amount){
@@ -123,6 +123,6 @@ function playerShoot(dt){
     tmpV2.copy(fwd);
     fireBullet(bullets,tmpV,tmpV2,300,1.6);
   });
-  beep(880,0.09,'square',0.07,220);
+  playSfx('shotPlayer',0.9,0.96+Math.random()*0.08);
 }
 

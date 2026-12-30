@@ -159,7 +159,7 @@ function animate(now){
       for(var bi3=0;bi3<2;bi3++){
         fireBullet(eBullets,tmpV2.clone().add(tmpV3.set(bi3?2.2:-2.2,0,0)),tmpV,150,2.6);
       }
-      beep(420,0.08,'square',0.03,180);
+      playSfx('shotEnemy',0.35,0.95+Math.random()*0.1);
     }
     var distP=e.position.distanceTo(player.position);
     if(playing&&distP<760){
