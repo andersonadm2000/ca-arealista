@@ -233,6 +233,15 @@ var snowTex=canvasTex(512,512,function(g,w,h){
     g.fillRect(Math.random()*w,Math.random()*h,rand(4,20),1.4);
   }
 },26,26);
+// Textura de grama separada da neve, repetível ao reciclar o terreno.
+var grassTex=canvasTex(512,512,function(g,w,h){
+  g.fillStyle='#688650';g.fillRect(0,0,w,h);
+  for(var i=0;i<18000;i++){
+    var x=Math.random()*w,y=Math.random()*h;
+    g.fillStyle=['rgba(43,75,34,.25)','rgba(164,178,103,.24)','rgba(79,108,47,.38)','rgba(194,184,120,.12)'][i%4];
+    g.fillRect(x,y,rand(0.6,2.2),rand(2,7));
+  }
+},26,26);
 var facadeTex=canvasTex(256,256,function(g,w,h){
   var grad=g.createLinearGradient(0,0,0,h);
   grad.addColorStop(0,'#a7b4c2');grad.addColorStop(0.7,'#7e90a4');grad.addColorStop(1,'#5d6f83');
@@ -423,10 +432,10 @@ function makeMountain(r,hgt,seed){
 
 /* ---------- mapas e modos ---------- */
 var MAPAS={
-  rio:{nome:'Rio Nevado',cidade:1,arvores:80,pontes:true,montanhas:5,ceu:0xbcd9ee,nevoa:0.00135,chao:0xffffff,tempo:0.15,pontos:0},
-  litoral:{nome:'Cidade Alta',cidade:1,arvores:35,pontes:true,montanhas:3,ceu:0xa8d8e8,nevoa:0.00105,chao:0xe8d9b0,tempo:0.18,pontos:6},
-  campo:{nome:'Campo Aberto',cidade:0,arvores:55,pontes:false,montanhas:4,ceu:0xbfe3f2,nevoa:0.0010,chao:0x9fbf7a,tempo:0.58,pontos:0},
-  floresta:{nome:'Floresta',cidade:0,arvores:240,pontes:false,montanhas:3,ceu:0xa9c8b8,nevoa:0.0018,chao:0x6f9a5e,tempo:0.35,pontos:0}
+  rio:{nome:'Rio Nevado',cidade:1,arvores:80,pontes:true,montanhas:5,rio:true,offset:0,ceu:0xbcd9ee,nevoa:0.00135,chao:0xffffff,tempo:0.15,pontos:0},
+  litoral:{nome:'Cidade Alta',cidade:1,arvores:35,pontes:false,montanhas:1,rio:false,offset:0,ceu:0xa8d8e8,nevoa:0.00105,chao:0xe8d9b0,tempo:0.18,pontos:6},
+  campo:{nome:'Campo Aberto',cidade:0,rio:false,offset:0,arvores:55,pontes:false,montanhas:4,ceu:0xbfe3f2,nevoa:0.0010,chao:0x9fbf7a,tempo:0.58,pontos:0},
+  floresta:{nome:'Floresta',cidade:0,rio:false,offset:0,arvores:240,pontes:false,montanhas:3,ceu:0xa9c8b8,nevoa:0.0018,chao:0x6f9a5e,tempo:0.35,pontos:0}
 };
 var MODOS={
   missao:{nome:'MISSÃO',inimigos:true,armas:true,obstaculos:true,dano:true},
@@ -551,8 +560,10 @@ function buildSegment(seg,seed){
   var baseZ=seg.position.z;
   var colliders=[];seg.userData.colliders=colliders;
   var i;
-  var wrib=makeStrip(seg,0,136,0.6,waterMat,10);seg.add(wrib);
-  var bed=makeStrip(seg,0,150,-2.4,riverbedMat,10);seg.add(bed);
+  if(CFG_MAPA.rio){
+    var wrib=makeStrip(seg,0,136,0.6,waterMat,10);seg.add(wrib);
+    var bed=makeStrip(seg,0,150,-2.4,riverbedMat,10);seg.add(bed);
+  }
   if(CFG_MAPA.cidade)[-82,82].forEach(function(off){seg.add(makeStrip(seg,off,8,0.14,roadMat,14));});
   var avenues=CFG_MAPA.cidade?[-110,-310]:[];
   var spots=[];
@@ -565,10 +576,11 @@ function buildSegment(seg,seed){
       var dists=[100,133,169,206];
       for(var di=0;di<4;di++){
         if(Math.random()<0.20)continue;
-        var bx2=rcx+sd*(dists[di]+rand(-3,3));
+        var bx2=mapaAtual==='litoral'?sd*([27,61,105,154][di]+rand(-3,3)):rcx+sd*(dists[di]+rand(-3,3));
         if(Math.abs(bx2)>230)continue;
         var bh=di===0?rand(13,36):di===1?rand(20,56):di===2?rand(27,80):rand(17,48);
-        if(mapaAtual==='litoral')bh*=rand(1.15,1.55);
+        if(mapaAtual==='litoral')bh=rand(45,125);
+    if(mapaAtual==='litoral'&&Math.random()<0.35)continue;
         var bw=rand(10,18),bd=rand(10,18);
         spots.push({x:bx2,z:wz,w:bw,d:bd,h:bh,rb:bh>34&&Math.random()<0.6,an:bh>55&&Math.random()<0.55});
         colliders.push({x:bx2,z:wz,hw:bw/2,hd:bd/2,h:bh});
@@ -587,7 +599,8 @@ function buildSegment(seg,seed){
   spots.forEach(function(s,i){
     dummy.position.set(s.x,0,s.z-baseZ);dummy.scale.set(s.w,s.h,s.d);dummy.rotation.set(0,rand(-0.03,0.03),0);
     dummy.updateMatrix();buildings.setMatrixAt(i,dummy.matrix);
-    col.setHSL(rand(0.52,0.62),rand(0.08,0.26),rand(0.78,1.1));
+    if(mapaAtual==='litoral')col.setHSL(rand(0.02,0.12),rand(0.25,0.5),rand(0.55,0.85));
+    else col.setHSL(rand(0.52,0.62),rand(0.08,0.26),rand(0.78,1.1));
     buildings.setColorAt(i,col);
     dummy.position.set(s.x,s.h,s.z-baseZ);dummy.scale.set(s.w,1,s.d);dummy.rotation.set(0,0,0);
     dummy.updateMatrix();roofs.setMatrixAt(i,dummy.matrix);
@@ -682,22 +695,33 @@ function buildSegment(seg,seed){
   glowPts.userData.ownGeo=true;
   seg.add(poles);seg.add(heads);seg.add(glowPts);
   var NT=CFG_MAPA.arvores;
-  var trees=new THREE.InstancedMesh(treeGeo,new THREE.MeshStandardMaterial({color:0x2e5d4b,roughness:0.95}),NT);
-  var trunks=new THREE.InstancedMesh(trunkGeo,new THREE.MeshStandardMaterial({color:0x5a4230,roughness:1}),NT);
+  // Árvore em dois andares irregulares, translúcida ao vidro do céu e com variação de tom.
+  var treeGeo2=new THREE.ConeGeometry(0.72,1.5,7);
+  var treeMat=new THREE.MeshStandardMaterial({color:0x2e5d4b,roughness:0.95,flatShading:true});
+  var trunkMat=new THREE.MeshStandardMaterial({color:0x6b4a30,roughness:1,flatShading:true});
+  var trees=new THREE.InstancedMesh(treeGeo,treeMat,NT);
+  var trees2=new THREE.InstancedMesh(treeGeo2,treeMat,NT);
+  var trunks=new THREE.InstancedMesh(trunkGeo,trunkMat,NT);
+  var tcol=new THREE.Color();
   for(i=0;i<NT;i++){
     var tz=rand(-SEG_LEN,0),twz=baseZ+tz;
     var toff=CFG_MAPA.arvores>150?rand(88,232):(Math.random()<0.5?rand(90,96):rand(112,215));
     var tx=riverXAt(twz)+(Math.random()<0.5?-1:1)*toff;
     tx=clamp(tx,-245,245);
-    var sc=mapaAtual==='floresta'?rand(2.5,5.5):rand(0.8,1.9);
-    if(CFG_MODO.obstaculos&&mapaAtual==='floresta')colliders.push({x:tx,z:twz,hw:sc*0.7,hd:sc*0.7,h:sc*2.8});
-    dummy.position.set(tx,0,tz);dummy.scale.set(sc,sc,sc);dummy.rotation.set(0,rand(0,6),0);
-    dummy.updateMatrix();trees.setMatrixAt(i,dummy.matrix);
-    dummy.position.set(tx,0,tz);dummy.scale.set(sc,sc,sc);
+    var sc=mapaAtual==='floresta'?rand(3.2,7):(mapaAtual==='campo'?rand(2.4,4.8):rand(0.8,1.9));
+    if(CFG_MAPA.rio===false&&!CFG_MAPA.cidade)tx=clamp(rand(-240,240),-245,245);
+    var lean=rand(-0.05,0.05);
+    dummy.position.set(tx,0,tz);dummy.scale.set(sc,sc,sc);dummy.rotation.set(lean,rand(0,6),lean);
     dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
+    dummy.position.set(tx,sc*0.5,tz);dummy.scale.set(sc,sc*1.15,sc);dummy.rotation.set(lean,rand(0,6),lean);
+    dummy.updateMatrix();trees.setMatrixAt(i,dummy.matrix);
+    dummy.position.set(tx+rand(-0.4,0.4),sc*3.1,tz);dummy.scale.set(sc*0.75,sc,sc*0.75);dummy.rotation.set(lean,rand(0,6),lean);
+    dummy.updateMatrix();trees2.setMatrixAt(i,dummy.matrix);
+    tcol.setHSL(rand(0.28,0.38),rand(0.3,0.5),rand(0.22,0.38));trees.setColorAt(i,tcol);trees2.setColorAt(i,tcol);
+    if(CFG_MODO.obstaculos)colliders.push({x:tx,z:twz,hw:sc*0.75,hd:sc*0.75,h:sc*3.4});
   }
-  trees.castShadow=true;seg.add(trees);seg.add(trunks);
-  var NR=44;
+  trees.castShadow=true;trees.receiveShadow=true;trees2.castShadow=true;seg.add(trees);seg.add(trees2);seg.add(trunks);
+  var NR=CFG_MAPA.rio?44:0;
   var rocks=new THREE.InstancedMesh(rockGeo,iceMat,NR);
   for(i=0;i<NR;i++){
     var rz=rand(-SEG_LEN,0),rwz=baseZ+rz;
@@ -723,15 +747,29 @@ function buildSegment(seg,seed){
     if(CFG_MODO.obstaculos)colliders.push({mountain:true,x:m.position.x,z:baseZ+mz,r:mountainRadius*1.12,base:0,top:mountainHeight});
   }
   if(mapaAtual==='campo'){
-    var farmMat=new THREE.MeshStandardMaterial({color:0x9f493e,roughness:0.9});
-    var roofMat=new THREE.MeshStandardMaterial({color:0x604333,roughness:0.9});
-    var siloMat=new THREE.MeshStandardMaterial({color:0xc5bba0,roughness:0.7});
-    for(var farm=0;farm<2;farm++){
-      var fz=rand(-SEG_LEN+35,-35), fx=(farm?1:-1)*rand(125,210);
-      var barn=new THREE.Mesh(new THREE.BoxGeometry(22,14,30),farmMat);barn.position.set(fx,7,fz);seg.add(barn);
-      var roof=new THREE.Mesh(new THREE.ConeGeometry(17,8,4),roofMat);roof.rotation.y=Math.PI/4;roof.position.set(fx,18,fz);seg.add(roof);
-      var silo=new THREE.Mesh(new THREE.CylinderGeometry(4,4,24,10),siloMat);silo.position.set(fx+27,12,fz);seg.add(silo);
-      if(CFG_MODO.obstaculos){colliders.push({x:fx,z:baseZ+fz,hw:11,hd:15,h:22});colliders.push({x:fx+27,z:baseZ+fz,hw:4,hd:4,h:24});}
+    var farmMat=new THREE.MeshStandardMaterial({color:0xb5543f,roughness:0.9,flatShading:true});
+    var roofMat=new THREE.MeshStandardMaterial({color:0x6e4a35,roughness:0.95,flatShading:true});
+    var siloMat=new THREE.MeshStandardMaterial({color:0xcac0a8,roughness:0.6,metalness:0.35});
+    var woodMat=new THREE.MeshStandardMaterial({color:0x5d4630,roughness:1});
+    var winMat=new THREE.MeshBasicMaterial({color:0xffd98a});
+    for(var farm=0;farm<3;farm++){
+      var fz=rand(-SEG_LEN+35,-35), fx=(farm%2?1:-1)*rand(120,215);
+      var barn=new THREE.Mesh(new THREE.BoxGeometry(20,12,28),farmMat);barn.position.set(fx,6,fz);barn.castShadow=true;barn.receiveShadow=true;seg.add(barn);
+      // Telhado triangular com duas águas
+      var roofShape=new THREE.Shape();roofShape.moveTo(-13,0);roofShape.lineTo(13,0);roofShape.lineTo(0,7);roofShape.closePath();
+      var roofGeoFarm=new THREE.ExtrudeGeometry(roofShape,{depth:30,bevelEnabled:false});roofGeoFarm.translate(0,0,-15);
+      var roof=new THREE.Mesh(roofGeoFarm,roofMat);roof.position.set(fx,12,fz);roof.castShadow=true;seg.add(roof);
+      var door=new THREE.Mesh(new THREE.BoxGeometry(5,7,0.4),woodMat);door.position.set(fx,3.5,fz+14.2);seg.add(door);
+      [-6,6].forEach(function(wx){var win=new THREE.Mesh(new THREE.BoxGeometry(3,2.5,0.3),winMat);win.position.set(fx+wx,7,fz+14.15);seg.add(win);});
+      var chim=new THREE.Mesh(new THREE.BoxGeometry(2.4,5,2.4),farmMat);chim.position.set(fx+8,17,fz-6);seg.add(chim);
+      var silo=new THREE.Mesh(new THREE.CylinderGeometry(3.6,3.6,22,12),siloMat);silo.position.set(fx+26,11,fz);silo.castShadow=true;seg.add(silo);
+      var dome=new THREE.Mesh(new THREE.SphereGeometry(3.8,12,8),siloMat);dome.position.set(fx+26,22,fz);seg.add(dome);
+      // Torre de água e cercas
+      var tower=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.5,14,6),woodMat);tower.position.set(fx-20,7,fz+8);seg.add(tower);
+      var tank=new THREE.Mesh(new THREE.CylinderGeometry(3.4,3.4,4,10),siloMat);tank.position.set(fx-20,15.5,fz+8);seg.add(tank);
+      for(var fence=-24;fence<=24;fence+=8){var post2=new THREE.Mesh(new THREE.BoxGeometry(0.5,2.2,0.5),woodMat);post2.position.set(fx+fence,1.1,fz+18);seg.add(post2);}
+      var rail2=new THREE.Mesh(new THREE.BoxGeometry(52,0.3,0.3),woodMat);rail2.position.set(fx,1.7,fz+18);seg.add(rail2);
+      if(CFG_MODO.obstaculos){colliders.push({x:fx,z:baseZ+fz,hw:10,hd:14,h:19});colliders.push({x:fx+26,z:baseZ+fz,hw:3.6,hd:3.6,h:25});}
     }
   }
   if(modoAtual==='desvio'){
@@ -1521,7 +1559,7 @@ document.getElementById('tglUltra').addEventListener('click',function(){
   cloudMat.opacity=on?0.97:0.88;
   cloudMat.emissiveIntensity=on?0.22:0.12;
   sunSprite.scale.set(on?380:320,on?380:320,1);
-  scene.fog.density=on?0.00105:0.00135;
+  scene.fog.density=on?CFG_MAPA.nevoa*0.78:CFG_MAPA.nevoa;
   renderer.toneMappingExposure=on?1.28:1.18;
   if(on&&ultraRT)ultraRT.setSize(renderer.domElement.width,renderer.domElement.height);
   floater(on?'Ultra ligado — reflexo real na água + nuvens cinema':'Ultra desligado');
@@ -1565,6 +1603,9 @@ function resetGame(){
   hull=100;score=0;kills=0;combo=0;spawnT=2.5;spawnProtection=4;shake=0;dmgFlash=0;gameOver=false;
   modoTempo=0;modoObstaculos=0;modoProximoObstaculo=90;
   groundMat.color.setHex(CFG_MAPA.chao);
+  groundMat.map=CFG_MAPA.rio?snowTex:grassTex;groundMat.needsUpdate=true;
+  ground.position.z=0;
+  snowPts.visible=!!CFG_MAPA.rio;
   cars.forEach(function(c){c.mesh.visible=!!CFG_MAPA.cidade;});
   scene.fog.color.setHex(CFG_MAPA.ceu);scene.fog.density=CFG_MAPA.nevoa;
   aplicarMapaModoHUD();
@@ -1878,7 +1919,10 @@ function animate(now){
     }
   }
   
-  ground.position.z=player.position.z-1200;
+  // Movimento do plano em passos múltiplos inteiros de repetição da textura.
+  // Assim o padrão permanece preso ao mundo, inclusive quando o plano é reciclado.
+  var groundTile=4200/26, groundStep=groundTile*10;
+  if(Math.abs(player.position.z-ground.position.z)>groundStep*0.55)ground.position.z=Math.round(player.position.z/groundStep)*groundStep;
   sky.position.copy(camera.position);
   sunSprite.position.set(player.position.x-500,330,player.position.z-1250);
   for(i2=0;i2<farMounts.length;i2++){
