@@ -363,14 +363,18 @@ function sculpt(geo,amp,freq){
 
 /* ---------- montanhas nevadas (malha esculpida) ---------- */
 function makeMountain(r,hgt,seed){
-  var geo=new THREE.ConeGeometry(r,hgt,30,8);
+  var geo=new THREE.ConeGeometry(r,hgt,42,14);
   var pos=geo.attributes.position,v=new THREE.Vector3();
   for(var i=0;i<pos.count;i++){
     v.fromBufferAttribute(pos,i);
     var ang=Math.atan2(v.z,v.x);
     var n=fbm(Math.cos(ang)*2.2+seed,Math.sin(ang)*2.2+v.y*0.02+seed);
-    var rad=1+n*0.30*(1-Math.abs(v.y)/(hgt*0.5)*0.35);
+    var height=clamp(v.y/hgt+0.5,0,1);
+    var ridge=Math.abs(Math.sin(ang*5.0+seed+v.y*0.008))*0.12;
+    var fine=fbm(Math.cos(ang)*5+seed,v.y*0.055+seed)*0.06;
+    var rad=1+n*0.30*(1-Math.abs(v.y)/(hgt*0.5)*0.35)+(ridge+fine)*(1-height);
     v.x*=rad;v.z*=rad;
+    v.y+=Math.sin(ang*7+seed+v.y*0.025)*hgt*0.014*(1-height);
     pos.setXYZ(i,v.x,v.y,v.z);
   }
   geo.computeVertexNormals();
@@ -380,8 +384,8 @@ function makeMountain(r,hgt,seed){
     v.fromBufferAttribute(pos,j);
     var ny=nrm.getY(j);
     var t=clamp(v.y/hgt+0.5,0,1);
-    var nn=fbm(v.x*0.02+seed,v.z*0.02+seed*2);
-    var snowAmt=clamp((ny-0.42)*2.4,0,1)*clamp((t+nn*0.22-0.22)*2.6,0,1);
+    var nn=fbm(v.x*0.02+seed,v.z*0.02+seed*2)+0.24*fbm(v.x*0.09+seed,v.z*0.08);
+    var snowAmt=clamp((ny-0.38)*2.4,0,1)*clamp((t+nn*0.22-0.18)*2.6,0,1);
     tmpC.copy(cRockD).lerp(cRock,clamp(0.5+nn,0,1));
     tmpC.lerp(cSnow,snowAmt);
     colors.push(tmpC.r,tmpC.g,tmpC.b);
@@ -545,19 +549,45 @@ function buildSegment(seg,seed){
   });
   avenues.forEach(function(bz){
     var bwz=baseZ+bz,bx=riverXAt(bwz);
-    var bridge=new THREE.Mesh(new THREE.BoxGeometry(172,2.2,10),bridgeMat);
-    bridge.position.set(bx,7.5,bz);bridge.castShadow=true;bridge.receiveShadow=true;seg.add(bridge);
-    var snowTop=new THREE.Mesh(new THREE.BoxGeometry(172,0.5,10.4),new THREE.MeshStandardMaterial({color:0xf4f9ff,roughness:0.95}));
-    snowTop.position.set(bx,8.8,bz);seg.add(snowTop);
+    var deckLen=180, deckY=9.05;
+    var bridge=new THREE.Mesh(new THREE.BoxGeometry(deckLen,1.4,10.4),bridgeMat);
+    bridge.position.set(bx,deckY-0.7,bz);bridge.castShadow=true;bridge.receiveShadow=true;seg.add(bridge);
+    // Faixas sobre o asfalto e guarda-corpos com montantes.
+    var stripeMat=new THREE.MeshBasicMaterial({color:0xf2d994});
+    for(var stripe=-80;stripe<=80;stripe+=14){
+      var line=new THREE.Mesh(new THREE.BoxGeometry(7,0.08,0.24),stripeMat);
+      line.position.set(bx+stripe,deckY+0.05,bz);seg.add(line);
+    }
+    var beamMat=new THREE.MeshStandardMaterial({color:0x697b8f,roughness:0.7,metalness:0.35});
     [-1,1].forEach(function(rs){
-      var rail=new THREE.Mesh(new THREE.BoxGeometry(172,1,0.4),bridgeMat);
-      rail.position.set(bx,9.6,bz+rs*4.8);rail.castShadow=true;seg.add(rail);
+      var rail=new THREE.Mesh(new THREE.BoxGeometry(deckLen,0.45,0.45),beamMat);
+      rail.position.set(bx,deckY+2.1,bz+rs*5);rail.castShadow=true;seg.add(rail);
+      for(var rp=-86;rp<=86;rp+=8){
+        var post=new THREE.Mesh(new THREE.BoxGeometry(0.34,2.1,0.34),beamMat);
+        post.position.set(bx+rp,deckY+1.05,bz+rs*5);seg.add(post);
+      }
+      // Arco acima da pista e cabos verticais em cada lado.
+      var arch=new THREE.Mesh(new THREE.TorusGeometry(56,0.55,8,32,Math.PI),beamMat);
+      arch.position.set(bx,deckY,bz+rs*5);arch.castShadow=true;seg.add(arch);
+      [-40,-30,-20,-10,0,10,20,30,40].forEach(function(off){
+        var hh=Math.sqrt(56*56-off*off);
+        var cable=new THREE.Mesh(new THREE.CylinderGeometry(0.10,0.10,hh,5),beamMat);
+        cable.position.set(bx+off,deckY+hh/2,bz+rs*5);seg.add(cable);
+      });
     });
-    [-38,0,38].forEach(function(off){
-      var p=new THREE.Mesh(new THREE.BoxGeometry(3,15,3),bridgeMat);
-      p.position.set(bx+off,0,bz);p.castShadow=true;seg.add(p);
+    [-50,0,50].forEach(function(off){
+      var pillar=new THREE.Mesh(new THREE.BoxGeometry(4.5,9,5),bridgeMat);
+      pillar.position.set(bx+off,4.5,bz);pillar.castShadow=true;seg.add(pillar);
+      var footing=new THREE.Mesh(new THREE.BoxGeometry(7,1.5,7),beamMat);
+      footing.position.set(bx+off,0.5,bz);seg.add(footing);
     });
-    colliders.push({x:bx,z:bwz,hw:86,hd:5.4,h:9.6});
+    // Rampas dão acesso contínuo entre as ruas e o tabuleiro.
+    [-1,1].forEach(function(side){
+      var ramp=new THREE.Mesh(new THREE.BoxGeometry(25,0.75,10.4),bridgeMat);
+      ramp.position.set(bx+side*102.5,4.5,bz);
+      ramp.rotation.z=-side*Math.atan2(deckY,25);ramp.castShadow=true;ramp.receiveShadow=true;seg.add(ramp);
+    });
+    colliders.push({x:bx,z:bwz,hw:90,hd:5.4,h:deckY+2.3});
   });
   var lampPts=[];
   for(var lz2=-SEG_LEN+10;lz2<0;lz2+=24){
@@ -607,8 +637,11 @@ function buildSegment(seg,seed){
   for(i=0;i<5;i++){
     var side=i%2?1:-1;
     var mz=rand(-SEG_LEN+40,-30);
-    var m=makeMountain(rand(90,170),rand(90,210),seed*10+i+baseZ*0.01);
-    m.position.set(side*rand(330,470),0,mz);
+    var mountainRadius=rand(95,155);
+    var m=makeMountain(mountainRadius,rand(100,225),seed*10+i+baseZ*0.01);
+    // Deixa uma faixa livre entre o limite dos prédios e a base irregular da montanha.
+    var mountainCenter=330+mountainRadius*1.65+rand(0,90);
+    m.position.set(side*mountainCenter,0,mz);
     m.rotation.y=rand(0,6.28);
     seg.add(m);
   }
@@ -637,7 +670,14 @@ for(var si=0;si<NSEG;si++){
   scene.add(sg);segments.push(sg);
 }
 refreshColliders();
-function nearestAvenue(z){var k=Math.round((90-z)/SEG_LEN);return 90-k*SEG_LEN;}
+function nearestAvenue(z){
+  var best=90,dist=Infinity;
+  segments.forEach(function(seg){[-110,-310].forEach(function(localZ){
+    var candidate=seg.position.z+localZ,d=Math.abs(candidate-z);
+    if(d<dist){best=candidate;dist=d;}
+  });});
+  return best;
+}
 var cars=[];
 (function makeCars(){
   var bodyGeo=new THREE.BoxGeometry(1.8,0.55,4.1);bodyGeo.translate(0,0.55,0);
@@ -680,12 +720,21 @@ function updateCars(dt){
       c.z+=c.dir*c.speed*dt;
       if(c.z>player.position.z+340)c.z-=680;
       if(c.z<player.position.z-340)c.z+=680;
-      c.mesh.position.set(riverXAt(c.z)+c.side*82+c.lane,0.15,c.z);
+      var roadOffset=c.side*82+c.lane;
+      // Nas interseções as faixas acompanham a rampa e o tabuleiro da ponte.
+      var crossZ=nearestAvenue(c.z), dzRoad=Math.abs(c.z-crossZ);
+      var dxRoad=Math.abs(riverXAt(c.z)+roadOffset-riverXAt(crossZ));
+      var roadHeight=dxRoad<=90?9.05:(dxRoad<115?9.05*(115-dxRoad)/25:0.15);
+      var join=clamp((8-dzRoad)/4,0,1);
+      c.mesh.position.set(riverXAt(c.z)+roadOffset,lerp(0.15,roadHeight,join),c.z);
       c.mesh.rotation.y=Math.atan2(riverDXAt(c.z),c.dir);
     }else{
       c.x+=c.dir*c.speed*dt;
       if(c.x>255)c.x=-255;if(c.x<-255)c.x=255;
-      c.mesh.position.set(c.x,0.15,nearestAvenue(player.position.z-c.avOff)+c.lane);
+      var avZ=nearestAvenue(player.position.z-c.avOff);
+      var bridgeX=riverXAt(avZ),dxBridge=Math.abs(c.x-bridgeX);
+      var carY=dxBridge<=90?9.05:(dxBridge<115?9.05*(115-dxBridge)/25:0.15);
+      c.mesh.position.set(c.x,carY,avZ+c.lane);
       c.mesh.rotation.y=c.dir>0?Math.PI/2:-Math.PI/2;
     }
   }
