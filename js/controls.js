@@ -174,5 +174,5 @@ function secretTick(kind){
 bindToggle('tglInk',true,applyInk);
 bindToggle('tglBloom',true,function(on){applyBloom(on);secretTick('B');});
 bindToggle('tglSkel',false,function(on){applySkel(on);secretTick('S');});
-bindToggle('tglSound',true,function(on){soundOn=on;if(engineGain)engineGain.gain.value=on&&playing?0.05:0;});
+bindToggle('tglSound',true,function(on){soundOn=on;if(!on)Object.keys(SFX).forEach(function(k){try{SFX[k].pause();SFX[k].currentTime=0;}catch(e){}});if(engineGain)engineGain.gain.value=on&&playing?0.05:0;});
 
