@@ -71,7 +71,7 @@ body.hud-hidden .hud{opacity:0!important;pointer-events:none!important}
 .ctrl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin:8px 0}
 .ctrl b{background:rgba(150,210,255,.16);border-radius:6px;padding:1px 8px;text-align:center;white-space:nowrap}
 .bigbtn{display:block;width:100%;margin-top:16px;background:linear-gradient(180deg,#2e9bff,#1464b0);border:none;color:#fff;font-size:19px;font-weight:900;border-radius:14px;padding:15px;cursor:pointer;min-height:54px}
-.sun-ash #game canvas{filter:grayscale(1) contrast(1.16) brightness(0.72)}
+.sun-ash #game canvas{filter:grayscale(var(--egg-grey,0)) contrast(1.16) brightness(var(--egg-bright,.72))}
 #sunEggFlash{position:fixed;inset:0;z-index:8;pointer-events:none;opacity:0;background:radial-gradient(circle at var(--sun-x,50%) var(--sun-y,40%),#fff 0%,#fff8cd 12%,#ffac53 32%,rgba(150,33,0,.85) 65%,transparent 100%)}
 .sun-cinematic #hud,.sun-cinematic .hud{visibility:hidden}
 .hidden{display:none!important}
@@ -648,6 +648,7 @@ function buildSegment(seg,seed){
   buildings.castShadow=true;buildings.receiveShadow=true;roofs.receiveShadow=true;
   buildings.userData.eggCityBuildings=true;
   buildings.userData.eggOriginalMatrices=buildings.instanceMatrix.array.slice();
+  buildings.userData.eggBuildingColor=new THREE.Color(0x8a8f96);
   roofs.userData.eggCityRoof=true;roofBoxIM.userData.eggCityRoof=true;antIM.userData.eggCityRoof=true;
   seg.add(buildings);seg.add(roofs);seg.add(aos);seg.add(roofBoxIM);seg.add(antIM);
   avenues.forEach(function(avz){
@@ -656,10 +657,10 @@ function buildSegment(seg,seed){
   });
   avenues.forEach(function(bz){
     if(!CFG_MAPA.pontes)return;
-    var bwz=baseZ+bz,bx=riverXAt(bwz);
+    var bwz=baseZ+bz,bx=riverXAt(bwz),bridgeFirstChild=seg.children.length;
     var deckLen=180, deckY=9.05;
     var bridge=new THREE.Mesh(new THREE.BoxGeometry(deckLen,1.4,10.4),bridgeMat);
-    bridge.position.set(bx,deckY-0.7,bz);bridge.castShadow=true;bridge.receiveShadow=true;seg.add(bridge);
+    bridge.position.set(bx,deckY-0.7,bz);bridge.castShadow=true;bridge.receiveShadow=true;bridge.userData.eggBridgeDeck=true;seg.add(bridge);
     // Faixas sobre o asfalto e guarda-corpos com montantes.
     var stripeMat=new THREE.MeshBasicMaterial({color:0xf2d994});
     for(var stripe=-80;stripe<=80;stripe+=14){
@@ -693,8 +694,10 @@ function buildSegment(seg,seed){
     });
     [-50,0,50].forEach(function(off){
       var pillar=new THREE.Mesh(new THREE.BoxGeometry(4.5,9,5),bridgeMat);
+      pillar.userData.eggBridgeSupport=true;
       pillar.position.set(bx+off,4.5,bz);pillar.castShadow=true;seg.add(pillar);
       var footing=new THREE.Mesh(new THREE.BoxGeometry(7,1.5,7),beamMat);
+      footing.userData.eggBridgeSupport=true;
       footing.position.set(bx+off,0.5,bz);seg.add(footing);
     });
     // Rampas dão acesso contínuo entre as ruas e o tabuleiro.
@@ -704,6 +707,7 @@ function buildSegment(seg,seed){
       ramp.rotation.z=-side*Math.atan2(deckY,25);ramp.castShadow=true;ramp.receiveShadow=true;seg.add(ramp);
     });
     colliders.push({x:bx,z:bwz,hw:90,hd:5.4,h:deckY+2.3});
+    for(var bridgeIndex=bridgeFirstChild;bridgeIndex<seg.children.length;bridgeIndex++)seg.children[bridgeIndex].userData.eggBridgePart=true;
   });
   var lampPts=[];
   for(var lz2=-SEG_LEN+10;CFG_MAPA.cidade&&lz2<0;lz2+=24){
@@ -1199,6 +1203,16 @@ function updateMissiles(dt){
 
 /* ---------- inimigos ---------- */
 var enemies=[];
+var eggJetMaterials=new WeakMap(),eggOwnedMaterials=[];
+function eggCloneJetMaterial(orig){
+  if(!orig||!orig.isMaterial)return orig||null;
+  if(orig.userData&&orig.userData.eggOwned)return orig;
+  if(eggJetMaterials.has(orig))return eggJetMaterials.get(orig);
+  var cloned=orig.clone();cloned.userData=Object.assign({},orig.userData,{eggOwned:true});
+  cloned.transparent=true;cloned.depthWrite=false;cloned.side=THREE.DoubleSide;
+  eggJetMaterials.set(orig,cloned);eggOwnedMaterials.push(cloned);return cloned;
+}
+function eggReleaseMaterials(){eggOwnedMaterials.forEach(function(m){m.dispose();});eggOwnedMaterials=[];eggJetMaterials=new WeakMap();}
 function killEnemy(e,byMissile){
   explodeAt(e.position,true);
   score+=byMissile?200:150;kills++;
@@ -1240,22 +1254,171 @@ function spawnEnemy(){
 var playing=false,gameOver=false;
 var sunEggArmed=false,sunEggHits=0,sunEggSeqging=false,sunEggWorldGrey=false,sunEggSeqT=0,sunEggEndShown=false;
 var sunEggFlash=document.getElementById('sunEggFlash'),sunEggTarget=new THREE.Vector3();
-var eggBuildingMatrix=new THREE.Matrix4(),eggBuildingScale=new THREE.Matrix4(),eggCityProgress=-1;
+var eggBuildingMatrix=new THREE.Matrix4(),eggBuildingScale=new THREE.Matrix4(),eggCityProgress=-1,eggBridgeProgress=-1;
+var eggBridgePieces=[];
+function eggSmooth(t){t=clamp(t,0,1);return t*t*(3-2*t);}
+function eggStage(t,a,b){return eggSmooth((t-a)/(b-a));}
 function updateEggCity(progress){
-  if(progress-eggCityProgress<0.09&&progress<1)return;
+  if(progress-eggCityProgress<0.05&&progress<1)return;
   eggCityProgress=progress;
   segments.forEach(function(seg){seg.children.forEach(function(obj){
     if(obj.userData.eggCityRoof){obj.visible=progress<0.3;return;}
     if(!obj.userData.eggCityBuildings)return;
     var original=obj.userData.eggOriginalMatrices;
     for(var n=0;n<obj.count;n++){
+      var local=clamp(progress*1.35-(n%7)*0.055,0,1);
       var ruin=0.05+(n%5)*0.025;
       eggBuildingMatrix.fromArray(original,n*16);
-      eggBuildingScale.makeScale(1,1-progress*(1-ruin),1);
+      eggBuildingScale.makeScale(1,1-local*(1-ruin),1);
       eggBuildingMatrix.multiply(eggBuildingScale);obj.setMatrixAt(n,eggBuildingMatrix);
+      if(obj.instanceColor){
+        obj.getColorAt(n,obj.userData.eggBuildingColor);
+        obj.setColorAt(n,obj.userData.eggBuildingColor.lerp(new THREE.Color(0x666a70),progress*0.8));
+      }
     }
-    obj.instanceMatrix.needsUpdate=true;
+    obj.instanceMatrix.needsUpdate=true;if(obj.instanceColor)obj.instanceColor.needsUpdate=true;
   });});
+}
+function eggRegisterBridge(obj,group){
+  if(!obj.visible)return;
+  obj.userData.eggHome={position:obj.position.clone(),rotation:obj.rotation.clone(),scale:obj.scale.clone()};
+  obj.userData.eggStart=(obj.userData.eggBridgeSupport?0.23:0.08)+Math.random()*0.25;
+  if(obj.isMesh&&obj.material){if(!obj.userData.eggTemporary)eggRestoreNodes.push({node:obj,material:obj.material,visible:obj.visible,home:obj.userData.eggHome});obj.material=Array.isArray(obj.material)?obj.material.map(eggCloneJetMaterial):eggCloneJetMaterial(obj.material);}
+  eggBridgePieces.push(obj);
+}
+var eggTempPieces=[],eggAsh=[],eggAshGeometry=null,eggAshMaterial=null,eggAshPoints=null,eggRestoreNodes=[];
+var eggAshEmission=0,eggCameraLook=new THREE.Vector3(),eggExplosionDone=false;
+function eggPrepareBridges(){
+  eggBridgePieces=[];eggBridgeProgress=-1;
+  segments.forEach(function(seg){
+    /* Trabalha numa cópia pois os pedaços são adicionados ao segmento. */
+    seg.children.slice().forEach(function(obj){
+      if(!obj.userData.eggBridgePart)return;
+      if(obj.userData.eggBridgeDeck){
+        eggRestoreNodes.push({node:obj,material:obj.material,visible:obj.visible});obj.visible=false;
+        for(var i=0;i<8;i++){
+          var piece=new THREE.Mesh(new THREE.BoxGeometry(22.4,1.4,10.4),eggCloneJetMaterial(obj.material));
+          piece.position.copy(obj.position);piece.position.x+=-78.75+i*22.5;
+          piece.castShadow=true;piece.receiveShadow=true;piece.userData.eggTemporary=true;
+          seg.add(piece);eggTempPieces.push(piece);eggRegisterBridge(piece,0);
+        }
+      }else eggRegisterBridge(obj,0);
+    });
+  });
+}
+function updateEggBridges(progress){
+  if(progress-eggBridgeProgress<0.015&&progress<1)return;
+  eggBridgeProgress=progress;
+  eggBridgePieces.forEach(function(obj,index){
+    var home=obj.userData.eggHome;if(!home)return;
+    var local=eggSmooth((progress-obj.userData.eggStart)/0.5);
+    var sign=(index%2?1:-1);
+    obj.position.copy(home.position);obj.position.y-=local*Math.max(1,home.position.y+1.4);
+    obj.position.x+=local*sign*(obj.userData.eggBridgeSupport?3:6);obj.position.z+=local*sign*2;
+    obj.rotation.copy(home.rotation);obj.rotation.z+=local*sign*0.58;obj.rotation.x+=local*sign*0.28;
+    var mats=Array.isArray(obj.material)?obj.material:[obj.material];
+    mats.forEach(function(m){if(!m||!m.userData||!m.userData.eggOwned)return;
+      if(!m.userData.eggColor&&m.color)m.userData.eggColor=m.color.clone();
+      if(m.color&&m.userData.eggColor)m.color.copy(m.userData.eggColor).lerp(eggAshColor,Math.min(1,progress*1.7));
+      m.opacity=Math.max(0.05,1-eggStage(local,0.55,1)*0.95);
+    });
+    if(local>=0.995)obj.visible=false;
+  });
+}
+var eggAshColor=new THREE.Color(0x777777);
+function eggPrepareEnemyJets(){
+  enemies.forEach(function(e){
+    e.userData.eggHomePosition=e.position.clone();e.userData.eggHomeRotation=e.rotation.clone();
+    e.traverse(function(n){
+      if(n.isSprite||n.isMesh){
+        if(!n.material)return;eggRestoreNodes.push({node:n,material:n.material,visible:n.visible});
+        n.material=Array.isArray(n.material)?n.material.map(eggCloneJetMaterial):eggCloneJetMaterial(n.material);
+        var mats=Array.isArray(n.material)?n.material:[n.material];
+        mats.forEach(function(m){if(!m||!m.userData||!m.userData.eggOwned)return;
+          if(m.color&&!m.userData.eggColor)m.userData.eggColor=m.color.clone();
+          m.userData.eggOpacity=m.opacity;
+          m.userData.eggEmissive=m.emissiveIntensity||0;
+        });
+      }
+    });
+  });
+}
+function updateEggEnemyJets(progress){
+  enemies.forEach(function(e,idx){
+    var local=eggSmooth(progress*1.25-(idx%4)*0.055);
+    var home=e.userData.eggHomePosition,rotation=e.userData.eggHomeRotation;
+    if(!home||!rotation)return;
+    e.position.copy(home);e.position.y-=local*14;e.position.x+=(idx%2?1:-1)*local*8;e.position.z+=local*9;
+    e.rotation.copy(rotation);e.rotation.x+=local*0.28;e.rotation.z+=(idx%2?1:-1)*local*0.5;
+    e.traverse(function(n){if(!(n.isSprite||n.isMesh)||!n.material)return;
+      var mats=Array.isArray(n.material)?n.material:[n.material];
+      mats.forEach(function(m){if(!m||!m.userData||!m.userData.eggOwned)return;
+        if(m.color&&m.userData.eggColor)m.color.copy(m.userData.eggColor).lerp(eggAshColor,eggStage(local,0,0.6));
+        m.opacity=m.userData.eggOpacity*(1-eggStage(local,0.32,1));
+        if(m.emissiveIntensity!==undefined)m.emissiveIntensity=m.userData.eggEmissive*(1-local);
+      });
+    });
+    if(local>=0.999)e.visible=false;
+  });
+}
+function eggMakeAsh(){
+  eggAsh=[];eggAshGeometry=new THREE.BufferGeometry();
+  var xyz=new Float32Array(180*3);eggAshGeometry.setAttribute('position',new THREE.BufferAttribute(xyz,3));
+  eggAshGeometry.setDrawRange(0,0);
+  eggAshMaterial=new THREE.PointsMaterial({color:0x929292,map:glowTex,size:9,transparent:true,opacity:0.52,depthWrite:false,blending:THREE.NormalBlending});
+  eggAshPoints=new THREE.Points(eggAshGeometry,eggAshMaterial);eggAshPoints.frustumCulled=false;scene.add(eggAshPoints);
+}
+function eggAshEmit(v,count){
+  if(!eggAshGeometry)return;
+  for(var i=0;i<count&&eggAsh.length<180;i++)eggAsh.push({p:v.clone().add(new THREE.Vector3(rand(-5,5),rand(-2,5),rand(-5,5))),v:new THREE.Vector3(rand(-4,4),rand(3,12),rand(-4,4)),life:rand(1.3,2.8),max:2.8});
+}
+function eggUpdateAsh(dt,p){
+  if(!eggAshGeometry)return;
+  eggAshEmission-=dt;
+  if(p>0.12&&p<0.86&&eggAshEmission<=0){
+    eggAshEmission=0.18;
+    enemies.forEach(function(e){if(e.visible)eggAshEmit(e.position,2);});
+    var active=eggBridgePieces.filter(function(o){return o.visible&&o.userData.eggStart<p;});
+    for(var k=0;k<Math.min(3,active.length);k++){
+      var q=active[Math.floor(Math.random()*active.length)];q.getWorldPosition(tmpV3);eggAshEmit(tmpV3,2);
+    }
+    eggAshEmit(tmpV3.set(player.position.x+rand(-130,130),rand(8,50),player.position.z-rand(60,280)),2);
+  }
+  var data=eggAshGeometry.attributes.position.array;
+  for(var j=eggAsh.length-1;j>=0;j--){
+    var a=eggAsh[j];a.life-=dt;if(a.life<=0){eggAsh.splice(j,1);continue;}
+    a.p.addScaledVector(a.v,dt);a.v.y*=Math.pow(0.7,dt);a.v.x*=Math.pow(0.8,dt);
+  }
+  eggAsh.forEach(function(a,i){data[i*3]=a.p.x;data[i*3+1]=a.p.y;data[i*3+2]=a.p.z;});
+  eggAshGeometry.setDrawRange(0,eggAsh.length);eggAshGeometry.attributes.position.needsUpdate=true;
+  eggAshMaterial.opacity=0.48*(1-eggStage(p,0.86,1)*0.45);
+}
+function eggCleanup(){
+  eggRestoreNodes.forEach(function(r){r.node.material=r.material;r.node.visible=r.visible;if(r.home){r.node.position.copy(r.home.position);r.node.rotation.copy(r.home.rotation);r.node.scale.copy(r.home.scale);}});eggRestoreNodes=[];
+  eggTempPieces.forEach(function(o){if(o.parent)o.parent.remove(o);if(o.geometry)o.geometry.dispose();});eggTempPieces=[];eggBridgePieces=[];
+  if(eggAshPoints)scene.remove(eggAshPoints);if(eggAshGeometry)eggAshGeometry.dispose();if(eggAshMaterial)eggAshMaterial.dispose();
+  eggAshPoints=null;eggAshGeometry=null;eggAshMaterial=null;eggAsh=[];eggReleaseMaterials();
+}
+function updateEggSun(p){
+  var heat=eggStage(p,0,0.35),fade=eggStage(p,0.25,0.72);
+  var sc=sunSprite.scale.x*(1+heat*2.8);
+  if(!sunSprite.userData.eggBaseScale)sunSprite.userData.eggBaseScale=sunSprite.scale.x;
+  sc=sunSprite.userData.eggBaseScale*(1+heat*3.2);
+  sunSprite.scale.set(sc,sc,1);
+  var col=new THREE.Color(0xfff3c4);col.lerp(new THREE.Color(0xff8a4a),heat).lerp(new THREE.Color(0x5f554d),fade);
+  sunSprite.material.color.copy(col);sunSprite.material.opacity=(1-fade)*0.98;
+  if(fade>=1)sunSprite.visible=false;
+}
+function updateEggWorld(p){
+  var grey=eggStage(p,0.18,0.78);var bright=1-grey*0.3;
+  document.body.style.setProperty('--egg-grey',String(grey));document.body.style.setProperty('--egg-bright',String(bright));
+  if(grey>0||sunEggWorldGrey){document.body.classList.add('sun-ash');}
+  var fogC=new THREE.Color(CFG_MAPA.ceu).lerp(new THREE.Color(0x767b82),grey);
+  scene.fog.color.copy(fogC);scene.fog.density=CFG_MAPA.nevoa+grey*0.0016;
+  renderer.toneMappingExposure=1.18-grey*0.46;
+  sun.intensity=lerp(1.5,0.22,grey);sun.color.setHex(0xfff2d8).lerp(new THREE.Color(0xbfc5ca),grey);
+  var gcol=new THREE.Color(CFG_MAPA.chao).lerp(new THREE.Color(0x777777),grey*0.85);groundMat.color.copy(gcol);
+  if(grey>0.55)snowPts.visible=false;
 }
 function sunEggRegister(amount){
   if(!sunEggArmed||sunEggSeqging||!playing||gameOver)return;
@@ -1756,14 +1919,7 @@ function sunAimTarget(){
   var d=Math.hypot(innerWidth*0.5-ss.x,innerHeight*0.5-ss.y);
   return d<Math.max(24,ss.r*0.85)?sunSprite:null;
 }
-function sunEggGreyWorld(){
-  sunEggWorldGrey=true;document.body.classList.add('sun-ash');
-  scene.fog.color.setHex(0x757b82);scene.fog.density=0.0026;
-  renderer.toneMappingExposure=0.72;
-  sun.intensity=0.22;sun.color.setHex(0xbfc5ca);
-  groundMat.color.setHex(0x777777);
-  snowPts.visible=false;sunSprite.visible=false;
-}
+function sunEggGreyWorld(){sunEggWorldGrey=true;document.body.classList.add('sun-ash');}
 function showSunEggEnd(){
   if(sunEggEndShown)return;sunEggEndShown=true;
   gameOver=true;playing=false;player.visible=false;document.body.classList.remove('sun-cinematic');
@@ -1775,20 +1931,19 @@ function startSunEggSequence(){
   if(!sunEggArmed||sunEggSeqging||gameOver||!playing)return;
   var ss=sunScreenPos();
   sunEggSeqging=true;sunEggSeqT=0;sunEggWorldGrey=false;
+  eggCityProgress=-1;eggBridgeProgress=-1;eggBridgePieces=[];
   firing=false;touchFiring=false;player.visible=false;
   document.body.classList.add('sun-cinematic');
   if(engineGain)engineGain.gain.value=0;
   if(ss){sunEggFlash.style.setProperty('--sun-x',ss.x+'px');sunEggFlash.style.setProperty('--sun-y',ss.y+'px');}
-  sunEggFlash.style.opacity='1';
+  sunEggFlash.style.opacity='0';
   sunEggTarget.copy(player.position).add(new THREE.Vector3(0,0,-180));
-  explodeAt(sunSprite.position,true);
-  for(var i=0;i<4;i++){
-    var blast=new THREE.Vector3(player.position.x+(i-1.5)*42,8,player.position.z-80-i*85);
-    spawnBurst(blast,15,0xffa346,20,2,7,1);
-  }
-  noiseBurst(1.1,0.95,320);beep(90,1.2,'sawtooth',0.24,38);
+  if(!sunSprite.userData.eggBaseScale)sunSprite.userData.eggBaseScale=sunSprite.scale.x;
+  eggExplosionDone=false;eggCameraLook.copy(sunSprite.position);eggPrepareEnemyJets();eggPrepareBridges();eggMakeAsh();
+  beep(65,2.1,'sawtooth',0.22,42);noiseBurst(0.65,0.4,420);
 }
 function resetGame(){
+  eggCleanup();
   enemies.forEach(function(e){scene.remove(e);});
   enemies=[];
   bullets.forEach(function(b){b.life=0;b.m.visible=false;});
@@ -1800,7 +1955,10 @@ function resetGame(){
   yaw=0;pitch=0;rollVis=0;speed=52;throttle=0.55;
   hull=100;score=0;kills=0;combo=0;spawnT=2.5;spawnProtection=4;shake=0;dmgFlash=0;gameOver=false;
   modoTempo=0;modoObstaculos=0;modoProximoObstaculo=90;
-  sunEggSeqging=false;sunEggWorldGrey=false;sunEggSeqT=0;sunEggEndShown=false;sunEggHits=0;eggCityProgress=-1;
+  sunEggSeqging=false;sunEggWorldGrey=false;sunEggSeqT=0;sunEggEndShown=false;sunEggHits=0;eggCityProgress=-1;eggBridgeProgress=-1;eggBridgePieces=[];
+  document.body.style.removeProperty('--egg-grey');document.body.style.removeProperty('--egg-bright');
+  if(sunSprite.userData.eggBaseScale)sunSprite.scale.set(sunSprite.userData.eggBaseScale,sunSprite.userData.eggBaseScale,1);
+  sunSprite.material.color.set(0xfff3c4);sunSprite.material.opacity=0.95;
   sunEggFlash.style.opacity='0';document.body.classList.remove('sun-cinematic');
   sunSprite.visible=true;
   sunEggArmed=(mapaAtual==='rio');
@@ -1942,6 +2100,7 @@ function animate(now){
   /* inimigos: IA por modos (intercepta, foge, patrulha) */
   for(var ei=enemies.length-1;ei>=0;ei--){
     var e=enemies[ei],u=e.userData;
+    if(sunEggSeqging)continue;
     u.wob+=dt*2;u.cd-=dt;u.evadeT-=dt;
     var distP0=e.position.distanceTo(player.position);
     var evading=false;
@@ -2159,20 +2318,27 @@ function animate(now){
   sun.position.set(player.position.x-260,420,player.position.z-180);
   rimLight.position.set(player.position.x-150,90,player.position.z+160);
 
-  /* Primeiro o clarão; depois a câmera contempla a cidade em cinzas. */
+  /* A onda parte do sol e apaga o mundo em estágios suaves. */
   if(sunEggSeqging){
     sunEggSeqT+=dt;
-    if(sunEggSeqT>0.8)updateEggCity(clamp((sunEggSeqT-0.8)/1.3,0,1));
-    if(sunEggSeqT<1.5){
-      var white=sunEggSeqT<0.25?1:clamp(1-(sunEggSeqT-0.25)/1.25,0,1);
-      sunEggFlash.style.opacity=String(white);
-      camera.position.copy(camPos);camera.lookAt(sunSprite.position);
+    var eggP=clamp(sunEggSeqT/8.5,0,1);
+    updateEggSun(eggP);
+    updateEggWorld(eggP);
+    updateEggEnemyJets(eggStage(eggP,0.08,0.62));
+    updateEggCity(eggStage(eggP,0.18,0.88));
+    updateEggBridges(eggStage(eggP,0.32,0.94));
+    eggUpdateAsh(dt,eggP);
+    if(sunEggSeqT>0.55&&!eggExplosionDone){eggExplosionDone=true;explodeAt(sunSprite.position,true);}
+    if(sunEggSeqT<1.4){
+      var white=eggSmooth(sunEggSeqT/0.85)*clamp(1-(sunEggSeqT-0.85)/0.55,0,1);
+      sunEggFlash.style.opacity=String(white*0.9);
+      camPos.lerp(tmpV.set(player.position.x,player.position.y+7,player.position.z+38),1-Math.pow(0.03,dt));
+      eggCameraLook.lerp(sunSprite.position,1-Math.pow(0.02,dt));camera.position.copy(camPos);camera.lookAt(eggCameraLook);
     }else{
       sunEggFlash.style.opacity='0';
-      if(!sunEggWorldGrey)sunEggGreyWorld();
-      camPos.lerp(tmpV.set(player.position.x,player.position.y+65,player.position.z+120),1-Math.pow(0.08,dt));
-      camera.position.copy(camPos);camera.lookAt(sunEggTarget);
-      if(sunEggSeqT>=6.5)showSunEggEnd();
+      camPos.lerp(tmpV.set(player.position.x,player.position.y+34,player.position.z+92),1-Math.pow(0.08,dt));
+      eggCameraLook.lerp(sunEggTarget,1-Math.pow(0.08,dt));camera.position.copy(camPos);camera.lookAt(eggCameraLook);
+      if(sunEggSeqT>=12)showSunEggEnd();
     }
     renderFrame();return;
   }
@@ -2229,7 +2395,7 @@ var mapButtons=document.querySelectorAll('[data-map]'),modeButtons=document.quer
 mapButtons.forEach(function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-map');if(!MAPAS[id])return;mapaAtual=id;CFG_MAPA=MAPAS[id];selectChoice(mapButtons,'data-map',id);});});
 modeButtons.forEach(function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-mode');if(!MODOS[id])return;modoAtual=id;CFG_MODO=MODOS[id];selectChoice(modeButtons,'data-mode',id);});});
 selectChoice(mapButtons,'data-map',mapaAtual);selectChoice(modeButtons,'data-mode',modoAtual);
-document.getElementById('menubtn').addEventListener('click',function(){sunEggSeqging=false;sunEggWorldGrey=false;document.body.classList.remove('sun-ash','sun-cinematic');sunEggFlash.style.opacity='0';sunSprite.visible=true;renderer.toneMappingExposure=1.18;sun.intensity=1.5;sun.color.setHex(0xfff2d8);groundMat.color.setHex(CFG_MAPA.chao);snowPts.visible=!!CFG_MAPA.rio;scene.fog.color.setHex(CFG_MAPA.ceu);scene.fog.density=CFG_MAPA.nevoa;playing=false;gameOver=false;el.endscreen.classList.add('hidden');el.startscreen.classList.remove('hidden');if(engineGain)engineGain.gain.value=0;});
+document.getElementById('menubtn').addEventListener('click',function(){eggCleanup();eggCityProgress=-1;eggBridgeProgress=-1;eggBridgePieces=[];document.body.style.removeProperty('--egg-grey');document.body.style.removeProperty('--egg-bright');if(sunSprite.userData.eggBaseScale)sunSprite.scale.set(sunSprite.userData.eggBaseScale,sunSprite.userData.eggBaseScale,1);sunSprite.material.color.set(0xfff3c4);sunSprite.material.opacity=0.95;sunEggSeqging=false;sunEggWorldGrey=false;document.body.classList.remove('sun-ash','sun-cinematic');sunEggFlash.style.opacity='0';sunSprite.visible=true;renderer.toneMappingExposure=1.18;sun.intensity=1.5;sun.color.setHex(0xfff2d8);groundMat.color.setHex(CFG_MAPA.chao);snowPts.visible=!!CFG_MAPA.rio;scene.fog.color.setHex(CFG_MAPA.ceu);scene.fog.density=CFG_MAPA.nevoa;playing=false;gameOver=false;el.endscreen.classList.add('hidden');el.startscreen.classList.remove('hidden');if(engineGain)engineGain.gain.value=0;});
 /* botões de início/reinício */
 document.getElementById('startbtn').addEventListener('click',function(){
   try{initAudio();if(AC&&AC.state==='suspended')AC.resume();}catch(_){}
