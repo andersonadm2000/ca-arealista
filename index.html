@@ -227,10 +227,11 @@ scene.add(new THREE.HemisphereLight(0xcfe8ff,0x5a6b80,0.75));
 var sun=new THREE.DirectionalLight(0xfff2d8,1.5);
 sun.castShadow=true;
 sun.shadow.mapSize.set(2048,2048);
+/* Sombras reais das malhas, com área perto do jogador e bordas suavizadas. */
 sun.shadow.camera.left=-260;sun.shadow.camera.right=260;
 sun.shadow.camera.top=260;sun.shadow.camera.bottom=-260;
-sun.shadow.camera.near=10;sun.shadow.camera.far=900;
-sun.shadow.bias=-0.0006;sun.shadow.normalBias=1.2;
+sun.shadow.camera.near=5;sun.shadow.camera.far=1100;
+sun.shadow.bias=-0.00012;sun.shadow.normalBias=0.3;
 scene.add(sun);scene.add(sun.target);
 var rimLight=new THREE.DirectionalLight(0x7fc4ff,0.55);
 rimLight.position.set(-120,60,180);scene.add(rimLight);
@@ -743,7 +744,7 @@ function buildSegment(seg,seed){
     tcol.setHSL(rand(0.28,0.38),rand(0.3,0.5),rand(0.22,0.38));trees.setColorAt(i,tcol);trees2.setColorAt(i,tcol);
     if(CFG_MODO.obstaculos)colliders.push({x:tx,z:twz,hw:sc*0.75,hd:sc*0.75,h:sc*3.4});
   }
-  trees.castShadow=true;trees.receiveShadow=true;trees2.castShadow=true;seg.add(trees);seg.add(trees2);seg.add(trunks);
+  trees.castShadow=true;trees.receiveShadow=true;trees2.castShadow=true;trees2.receiveShadow=true;trunks.castShadow=true;trunks.receiveShadow=true;seg.add(trees);seg.add(trees2);seg.add(trunks);
   var NR=CFG_MAPA.rio?44:0;
   var rocks=new THREE.InstancedMesh(rockGeo,iceMat,NR);
   for(i=0;i<NR;i++){
@@ -934,7 +935,7 @@ function makeJet(bodyColor,trimColor,isEnemy){
 
   function part(geo,mat,x,y,z,parent){
     var m=new THREE.Mesh(geo,mat);m.position.set(x||0,y||0,z||0);
-    m.castShadow=true;
+    m.castShadow=true;m.receiveShadow=true;
     if(parent&&parent.userData&&parent.userData.isJoint)m.userData.isPart=true;
     var ol=new THREE.Mesh(geo,outlineMat);ol.scale.setScalar(1.045);ol.castShadow=false;
     m.add(ol);outlines.push(ol);
@@ -999,9 +1000,7 @@ function makeJet(bodyColor,trimColor,isEnemy){
 var player=makeJet(0xb9c9d9,0x2e9bff,false);
 player.position.set(0,88,0);scene.add(player);
 
-/* sombra de contato do jogador (AO fake no chão) */
-var pShadow=new THREE.Mesh(new THREE.CircleGeometry(6,20),new THREE.MeshBasicMaterial({color:0x14273f,transparent:true,opacity:0.4,depthWrite:false}));
-pShadow.rotation.x=-Math.PI/2;pShadow.scale.set(1,2.2,1);scene.add(pShadow);
+/* A sombra do caça vem diretamente das peças 3D iluminadas pelo sol. */
 
 /* ---------- névoa volumétrica: camadas translúcidas ---------- */
 var fogPlanes=[];
@@ -1541,12 +1540,12 @@ function renderReflection(){
   reflCam.lookAt(_reflTgt);
   reflCam.updateMatrixWorld();
   setReflVisible(waterMeshes,false);setReflVisible(bedMeshes,false);setReflVisible(roadMeshes,false);
-  ground.visible=false;pShadow.visible=false;
+  ground.visible=false;
   renderer.setRenderTarget(reflRT);
   renderer.render(scene,reflCam);
   renderer.setRenderTarget(null);
   setReflVisible(waterMeshes,true);setReflVisible(bedMeshes,true);setReflVisible(roadMeshes,true);
-  ground.visible=true;pShadow.visible=true;
+  ground.visible=true;
   reflTexMatrix.set(0.5,0,0,0.5,0,0.5,0,0.5,0,0,0.5,0.5,0,0,0,1);
   reflTexMatrix.multiply(reflCam.projectionMatrix);
   reflTexMatrix.multiply(reflCam.matrixWorldInverse);
@@ -2041,16 +2040,10 @@ function animate(now){
       fpl.position.y=rand(6,44);
     }
   }
-  /* sol + sombras seguem o jogador */
-  sun.position.set(player.position.x-260,420,player.position.z-180);
+  /* Luz direcional com direção fixa; o volume de sombras segue o terreno. */
   sun.target.position.set(player.position.x,0,player.position.z-60);
+  sun.position.set(player.position.x-260,420,player.position.z-180);
   rimLight.position.set(player.position.x-150,90,player.position.z+160);
-
-  /* sombra de contato do caça */
-  pShadow.position.set(player.position.x,0.25,player.position.z);
-  var shScale=clamp(1.5-player.position.y/130,0.35,1.35);
-  pShadow.scale.set(shScale,shScale*2.2,1);
-  pShadow.material.opacity=clamp(0.55-player.position.y/380,0.08,0.5);
 
   /* câmera perseguição suave */
   tmpV.set(-Math.sin(yaw)*0.4,0.30,Math.cos(yaw)*0.4);
