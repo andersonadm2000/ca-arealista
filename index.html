@@ -646,6 +646,9 @@ function buildSegment(seg,seed){
   });
   antIM.count=ants.length;
   buildings.castShadow=true;buildings.receiveShadow=true;roofs.receiveShadow=true;
+  buildings.userData.eggCityBuildings=true;
+  buildings.userData.eggOriginalMatrices=buildings.instanceMatrix.array.slice();
+  roofs.userData.eggCityRoof=true;roofBoxIM.userData.eggCityRoof=true;antIM.userData.eggCityRoof=true;
   seg.add(buildings);seg.add(roofs);seg.add(aos);seg.add(roofBoxIM);seg.add(antIM);
   avenues.forEach(function(avz){
     var cs=new THREE.Mesh(new THREE.PlaneGeometry(480,9),crossMat);
@@ -1237,6 +1240,23 @@ function spawnEnemy(){
 var playing=false,gameOver=false;
 var sunEggArmed=false,sunEggHits=0,sunEggSeqging=false,sunEggWorldGrey=false,sunEggSeqT=0,sunEggEndShown=false;
 var sunEggFlash=document.getElementById('sunEggFlash'),sunEggTarget=new THREE.Vector3();
+var eggBuildingMatrix=new THREE.Matrix4(),eggBuildingScale=new THREE.Matrix4(),eggCityProgress=-1;
+function updateEggCity(progress){
+  if(progress-eggCityProgress<0.09&&progress<1)return;
+  eggCityProgress=progress;
+  segments.forEach(function(seg){seg.children.forEach(function(obj){
+    if(obj.userData.eggCityRoof){obj.visible=progress<0.3;return;}
+    if(!obj.userData.eggCityBuildings)return;
+    var original=obj.userData.eggOriginalMatrices;
+    for(var n=0;n<obj.count;n++){
+      var ruin=0.05+(n%5)*0.025;
+      eggBuildingMatrix.fromArray(original,n*16);
+      eggBuildingScale.makeScale(1,1-progress*(1-ruin),1);
+      eggBuildingMatrix.multiply(eggBuildingScale);obj.setMatrixAt(n,eggBuildingMatrix);
+    }
+    obj.instanceMatrix.needsUpdate=true;
+  });});
+}
 function sunEggRegister(amount){
   if(!sunEggArmed||sunEggSeqging||!playing||gameOver)return;
   sunEggHits+=amount;if(sunEggHits>=60)startSunEggSequence();
@@ -1780,7 +1800,7 @@ function resetGame(){
   yaw=0;pitch=0;rollVis=0;speed=52;throttle=0.55;
   hull=100;score=0;kills=0;combo=0;spawnT=2.5;spawnProtection=4;shake=0;dmgFlash=0;gameOver=false;
   modoTempo=0;modoObstaculos=0;modoProximoObstaculo=90;
-  sunEggSeqging=false;sunEggWorldGrey=false;sunEggSeqT=0;sunEggEndShown=false;sunEggHits=0;
+  sunEggSeqging=false;sunEggWorldGrey=false;sunEggSeqT=0;sunEggEndShown=false;sunEggHits=0;eggCityProgress=-1;
   sunEggFlash.style.opacity='0';document.body.classList.remove('sun-cinematic');
   sunSprite.visible=true;
   sunEggArmed=(mapaAtual==='rio');
@@ -2142,6 +2162,7 @@ function animate(now){
   /* Primeiro o clarão; depois a câmera contempla a cidade em cinzas. */
   if(sunEggSeqging){
     sunEggSeqT+=dt;
+    if(sunEggSeqT>0.8)updateEggCity(clamp((sunEggSeqT-0.8)/1.3,0,1));
     if(sunEggSeqT<1.5){
       var white=sunEggSeqT<0.25?1:clamp(1-(sunEggSeqT-0.25)/1.25,0,1);
       sunEggFlash.style.opacity=String(white);
