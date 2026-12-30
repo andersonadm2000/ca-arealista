@@ -1219,7 +1219,7 @@ var hull=100,score=0,kills=0,combo=0;
 var speed=52,throttle=0.55;
 var yaw=0,pitch=0,rollVis=0;
 var steerX=0,steerY=0,inX=0,inY=0,joyActive=false,joyId=null;
-var tiltOn=false,tiltX=0,tiltY=0,tiltBase=null,tiltHandler=null,tiltTimer=null;
+var tiltOn=false,tiltX=0,tiltY=0,tiltBase=null,tiltHandler=null,tiltTimer=null,tiltCalibration=null;
 var keys={},firing=false,touchFiring=false,fireCd=0;
 var spawnT=1.2,elapsed=0,dmgFlash=0,shake=0,muzzle=0,spawnProtection=0;
 var camPos=new THREE.Vector3(0,96,30);
@@ -1339,7 +1339,7 @@ holdBtn(el.firebtn,function(){touchFiring=true;},function(){touchFiring=false;})
 holdBtn(el.missilebtn,function(){fireMissile();secretTick('M');},function(){});
 holdBtn(document.getElementById('thrUp'),function(){throttle=clamp(throttle+0.18,0.15,1);},function(){});
 holdBtn(document.getElementById('thrDn'),function(){throttle=clamp(throttle-0.18,0.15,1);},function(){});
-/* Acelerômetro: inclinar o celular pilota. A posição atual vira o centro ao ativar. */
+/* Acelerômetro em tela horizontal: inclinar para frente/trás sobe/desce; para os lados, vira. */
 function tiltSetBtn(on,label){
   if(!el.tiltbtn)return;
   el.tiltbtn.classList.toggle('on',on);el.tiltbtn.setAttribute('aria-pressed',String(on));
@@ -1350,30 +1350,59 @@ function tiltStop(reason){
   if(tiltHandler){window.removeEventListener('deviceorientation',tiltHandler);tiltHandler=null;}
   tiltSetBtn(false,'Acelerômetro');if(reason)floater(reason,'#FFD75E');
 }
+function tiltLevel(g,b,clockwise){
+  /* Converte os ângulos brutos do aparelho para “nível” da tela deitada.
+     clock = +1 se a tela está girada no sentido horário; -1 no anti-horário. */
+  var turn=clockwise>0?1:-1;
+  return {x:turn*b,y:-turn*g};
+}
+function tiltSmooth(v,target){
+  /* 1 = começo rápido, 0 = bem suave. */
+  return v+(target-v)*0.28;
+}
 function tiltStart(){
   if(typeof DeviceOrientationEvent==='undefined'){floater('Este aparelho não tem acelerômetro','#FF9A6A');return;}
-  tiltBase=null;tiltX=0;tiltY=0;
+  tiltBase=null;tiltCalibration=null;tiltX=0;tiltY=0;
   tiltHandler=function(ev){
-    if(ev.gamma===null&&ev.beta===null)return;
     if(!Number.isFinite(ev.gamma)||!Number.isFinite(ev.beta))return;
-    clearTimeout(tiltTimer);tiltTimer=null;
-    var g=ev.gamma,b=ev.beta;
-    var angle=(screen.orientation&&typeof screen.orientation.angle==='number')?screen.orientation.angle:(window.orientation||0);
+    var angle=0;
+    if(screen.orientation&&typeof screen.orientation.angle==='number')angle=screen.orientation.angle;
+    else if(typeof window.orientation==='number')angle=window.orientation;
     angle=((angle%360)+360)%360;
-    var sign=angle===270?-1:1;
-    var landscape=angle===90||angle===270||(angle===0&&window.innerWidth>window.innerHeight);
-    var x=landscape?sign*b:g, y=landscape?-sign*g:b;
-    if(!tiltBase||tiltBase.angle!==angle){tiltBase={x:x,y:y,angle:angle};tiltX=0;tiltY=0;return;}
-    var dx=((x-tiltBase.x+180)%360+360)%360-180;
-    var dy=((y-tiltBase.y+180)%360+360)%360-180;
-    tiltX=clamp(dx/22,-1,1);
-    tiltY=clamp(-dy/22,-1,1);
-    if(Math.abs(tiltX)<0.06)tiltX=0;if(Math.abs(tiltY)<0.06)tiltY=0;
+    var clockwise=(angle===90||angle===270)?(angle===90?1:-1):(window.innerWidth>=window.innerHeight?1:-1);
+    /* Em paisagem giramos os eixos brutos. Em retrato mantemos os eixos do sistema,
+       para o acelerômetro não quebrar se o usuário virar a tela durante o jogo. */
+    var landscape=(angle===90||angle===270)||window.innerWidth>window.innerHeight;
+    var level=landscape?tiltLevel(ev.gamma,ev.beta,clockwise):{x:ev.gamma,y:ev.beta};
+    if(!tiltBase||tiltBase.orientation!==angle||tiltBase.landscape!==landscape){
+      if(!tiltCalibration||tiltCalibration.angle!==angle||tiltCalibration.landscape!==landscape){
+        tiltCalibration={angle:angle,landscape:landscape,n:0,sx:0,cx:0,sy:0,cy:0};
+        tiltBase=null;tiltX=0;tiltY=0;
+        tiltSetBtn(true,'Calibrando…');
+      }
+      var cal=tiltCalibration,rad=Math.PI/180;
+      cal.sx+=Math.sin(level.x*rad);cal.cx+=Math.cos(level.x*rad);
+      cal.sy+=Math.sin(level.y*rad);cal.cy+=Math.cos(level.y*rad);cal.n++;
+      if(cal.n>=8){
+        tiltBase={x:Math.atan2(cal.sx,cal.cx)/rad,y:Math.atan2(cal.sy,cal.cy)/rad,orientation:angle,landscape:landscape};
+        tiltCalibration=null;clearTimeout(tiltTimer);tiltTimer=null;
+        tiltSetBtn(true,landscape?'Acelerômetro • Horizontal':'Acelerômetro • Vertical');
+      }
+      return;
+    }
+    var dx=((level.x-tiltBase.x+180)%360+360)%360-180;
+    var dy=((level.y-tiltBase.y+180)%360+360)%360-180;
+    var targetX=clamp(dx/20,-1,1);
+    var targetY=clamp(-dy/20,-1,1);
+    if(Math.abs(targetX)<0.04)targetX=0;
+    if(Math.abs(targetY)<0.04)targetY=0;
+    tiltX=tiltSmooth(tiltX,targetX);
+    tiltY=tiltSmooth(tiltY,targetY);
   };
   window.addEventListener('deviceorientation',tiltHandler);
   tiltOn=true;document.body.classList.add('tilt-on');
-  tiltSetBtn(true,'Acelerômetro ligado');
-  floater('Segure o celular parado para calibrar','#7CFFB2');
+  tiltSetBtn(true,'Acelerômetro • Horizontal');
+  floater('Deite o celular e segure parado para calibrar','#7CFFB2');
   tiltTimer=setTimeout(function(){if(tiltOn&&!tiltBase)tiltStop('Sensor indisponível. Use o joystick.');},4000);
 }
 if(el.tiltbtn)el.tiltbtn.addEventListener('click',function(){
