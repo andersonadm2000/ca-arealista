@@ -39,8 +39,8 @@ canvas{display:block}
 #topbar .chip{min-width:92px}
 #fpschip{font-variant-numeric:tabular-nums;min-width:74px!important}
 #fpschip b{color:#7CFFB2}
-body.hud-hidden #topbar,body.hud-hidden #fxbar,body.hud-hidden #joyzone,body.hud-hidden #sticklabel,body.hud-hidden #firebtn,body.hud-hidden #missilebtn,body.hud-hidden #thrcol,body.hud-hidden #thrlab,body.hud-hidden #crosshair,body.hud-hidden #lock{opacity:0!important;pointer-events:none!important}
-body.hud-hidden #showhudbtn{opacity:1!important;pointer-events:auto!important}
+body.hud-fase2 #joyzone,body.hud-fase2 #sticklabel,body.hud-fase2 #firebtn,body.hud-fase2 #missilebtn,body.hud-fase2 #thrcol,body.hud-fase2 #thrlab{opacity:0!important;pointer-events:none!important}
+body.hud-hidden .hud{opacity:0!important;pointer-events:none!important}
 #showhudbtn{left:10px;top:calc(env(safe-area-inset-top,0px) + 90px);width:48px;height:48px;border-radius:50%;padding:0;opacity:.45}
 #showhudbtn.on{background:#1c6fb8;opacity:1}
 #secretbtn{display:none;position:relative;min-width:86px}
@@ -125,35 +125,15 @@ body.hud-hidden #showhudbtn{opacity:1!important;pointer-events:auto!important}
 <div class="overlay" id="startscreen">
   <div class="card">
     <h1 data-zid="title"><svg><use href="#i-plane"/></svg> Caça do Rio Nevado</h1>
-    <p>Voe sobre o rio entre a cidade e as montanhas nevadas. <b>Desvie</b> dos caças inimigos, <b>derrube</b> com o canhão e passe raspando pra ganhar bônus de desvio! Voar perto do chão e em alta potência pega partículas de neve e arrasto — a física ajuda você: o caça se nivela sozinho e perdoa curvas.</p>
-    <h2>Controles</h2>
+    <p>Voe de caça sobre o rio, entre a cidade e as montanhas nevadas. <b>Desvie</b> dos inimigos, <b>atire</b> pra derrubar e passe raspando pra ganhar bônus. Cuidado com prédios e pontes — tem colisão de verdade!</p>
+    <h2>Como jogar no PC</h2>
     <div class="ctrl">
-      <b>Arraste</b><span>manche no círculo esquerdo (celular) ou <b>WASD / setas</b> (teclado) — inclina e vira</span>
-      <b>FOGO</b><span>botão vermelho ou <b>Espaço</b></span>
-      <b>MÍSSIL</b><span>botão laranja ou <b>M / Enter</b> — persegue o inimigo travado na mira até detonar</span>
-      <b>＋ / －</b><span>potência do motor ou <b>Shift / Ctrl</b></span>
+      <b>WASD / Setas</b><span>pilotar — inclina, sobe, desce e vira</span>
+      <b>Espaço</b><span>atirar (segurar)</span>
+      <b>M ou Enter</b><span>lançar míssil teleguiado no alvo travado na mira</span>
+      <b>Shift / Ctrl</b><span>acelerar / frear o motor</span>
+      <b>H</b><span>alternar as 3 fases do HUD; com tudo oculto, dê 2 cliques na tela para voltar</span>
     </div>
-    <h2>Gráficos implementados de verdade</h2>
-    <div class="fxlist">
-      <span>Malha esculpida (geometria modelada + ruído)</span>
-      <span>Esqueleto articulado e malha da cidade</span>
-      <span>Ruído procedural (neve, água, montanhas)</span>
-      <span>Oclusão ambiental (contato + sombra suave)</span>
-      <span>Sombra suave PCFSoft</span>
-      <span>Contorno de tinta (outline invertido)</span>
-      <span>Dispersão interna (wrap lighting)</span>
-      <span>Reflexo plano na água (shader planar)</span>
-      <span>Luz de borda (rim/fresnel)</span>
-      <span>Névoa volumétrica (fog + camadas)</span>
-      <span>Resplendor (glow aditivo)</span>
-      <span>Mapeamento de tons ACES</span>
-      <span>Bloom suave (sprites aditivos)</span>
-      <span>Enquadramento cidade × montanhas</span>
-      <span>Simulação de partículas (neve/explosão/rastro)</span>
-      <span>3D completo em tempo real</span>
-    </div>
-    <p><b>Novidades:</b> cidade realista com quarteirões, ruas à beira do rio, pontes, faróis e carros; rio com profundidade e leito; prédios, pontes e inimigos com <b>colisão de verdade</b>; <b>mira que gruda</b> no inimigo; IA que intercepta, foge dos seus tiros e dos mísseis; e o shader <b>Ultra</b> (desligado por padrão) com reflexo na água, nuvens suaves e cor de cinema.</p>
-    <p style="font-size:13px;opacity:.85">Os botões Tinta, Bloom, Esqueleto e Ultra no canto ligam/desligam os efeitos pra você ver a diferença. Boa caçada!</p>
     <button class="bigbtn" id="startbtn" type="button"><svg><use href="#i-play"/></svg> DECOLAR</button>
   </div>
 </div>
@@ -1038,12 +1018,23 @@ function updateFPS(now){
     if(el.fps)el.fps.textContent=fpsVal;
   }
 }
-function setHudVisible(v){
-  document.body.classList.toggle('hud-hidden',!v);
-  if(el.showhudbtn){var use=el.showhudbtn.querySelector('use');if(use)use.setAttribute('href',v?'#i-eye':'#i-eye');el.showhudbtn.classList.toggle('on',!v);}
+var hudFase=1, ultimoToqueHUD=null;
+function applyHudFase(){
+  document.body.classList.toggle('hud-fase2',hudFase===2);
+  document.body.classList.toggle('hud-hidden',hudFase===3);
+  if(el.showhudbtn){el.showhudbtn.classList.toggle('on',hudFase!==1);el.showhudbtn.setAttribute('aria-label',hudFase===1?'Ocultar controles de toque':'Ocultar todo o HUD');}
+  ultimoToqueHUD=null;
 }
-if(el.showhudbtn)el.showhudbtn.addEventListener('click',function(){setHudVisible(document.body.classList.contains('hud-hidden'));});
-window.addEventListener('keydown',function(ev){if(ev.key.toLowerCase()==='h'&&!ev.ctrlKey&&!ev.metaKey){setHudVisible(document.body.classList.contains('hud-hidden'));}});
+function cycleHudFase(){hudFase=hudFase>=3?1:hudFase+1;applyHudFase();}
+if(el.showhudbtn)el.showhudbtn.addEventListener('click',cycleHudFase);
+window.addEventListener('keydown',function(ev){if(ev.key.toLowerCase()==='h'&&!ev.repeat&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey)cycleHudFase();});
+document.getElementById('game').addEventListener('pointerup',function(ev){
+  if(hudFase!==3)return;
+  var agora=performance.now();
+  if(ultimoToqueHUD && agora-ultimoToqueHUD.t<450 && Math.hypot(ev.clientX-ultimoToqueHUD.x,ev.clientY-ultimoToqueHUD.y)<45){
+    hudFase=1;applyHudFase();
+  }else{ultimoToqueHUD={t:agora,x:ev.clientX,y:ev.clientY};}
+});
 
 function updateHUD(){
   el.score.textContent=score;el.kills.textContent=kills;
