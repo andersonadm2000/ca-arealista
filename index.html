@@ -71,6 +71,9 @@ body.hud-hidden .hud{opacity:0!important;pointer-events:none!important}
 .ctrl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin:8px 0}
 .ctrl b{background:rgba(150,210,255,.16);border-radius:6px;padding:1px 8px;text-align:center;white-space:nowrap}
 .bigbtn{display:block;width:100%;margin-top:16px;background:linear-gradient(180deg,#2e9bff,#1464b0);border:none;color:#fff;font-size:19px;font-weight:900;border-radius:14px;padding:15px;cursor:pointer;min-height:54px}
+.sun-ash #game canvas{filter:grayscale(1) contrast(1.16) brightness(0.72)}
+#sunEggFlash{position:fixed;inset:0;z-index:8;pointer-events:none;opacity:0;background:radial-gradient(circle at var(--sun-x,50%) var(--sun-y,40%),#fff 0%,#fff8cd 12%,#ffac53 32%,rgba(150,33,0,.85) 65%,transparent 100%)}
+.sun-cinematic #hud,.sun-cinematic .hud{visibility:hidden}
 .hidden{display:none!important}
 @media(max-width:520px){.fxlist{grid-template-columns:1fr}.card h1{font-size:23px}#hullwrap{width:112px}.chip{font-size:12px;padding:6px 8px}.chip b{font-size:15px}}
 /* HUD pensado para o celular na horizontal (paisagem): controles nas bordas, centro livre. */
@@ -99,6 +102,7 @@ body.hud-hidden .hud{opacity:0!important;pointer-events:none!important}
 </head>
 <body>
 <div id="game" data-zid="game-area"></div>
+<div id="sunEggFlash" aria-hidden="true"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></symbol>
 <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 17l-5.6 3 1.3-6.2L3 9.5l6.3-.7L12 3z"/></symbol>
@@ -315,7 +319,7 @@ var sky=new THREE.Mesh(new THREE.SphereGeometry(1800,24,16),new THREE.ShaderMate
   fragmentShader:'uniform vec3 top;uniform vec3 mid;uniform vec3 bot;varying vec3 vP;void main(){float h=normalize(vP).y;vec3 c=h>0.12?mix(mid,top,smoothstep(0.12,0.65,h)):mix(bot,mid,smoothstep(-0.08,0.12,h));gl_FragColor=vec4(c,1.0);}'
 }));
 scene.add(sky);
-var sunSprite=glowSprite(0xfff3c4,320,0.95);scene.add(sunSprite);
+var sunSprite=glowSprite(0xfff3c4,320,0.95);sunSprite.userData.isSun=true;scene.add(sunSprite);
 
 /* ---------- água: reflexo plano + dispersão + ondulação procedural ---------- */
 var waterUniforms={time:{value:0},sunDir:{value:new THREE.Vector3(-0.35,0.55,-0.6).normalize()},tRefl:{value:null},uReflMatrix:{value:new THREE.Matrix4()},uReflOn:{value:0}};
@@ -1106,9 +1110,11 @@ function missileTarget(){
   return best;
 }
 function fireMissile(){
-  if(!playing||gameOver||!CFG_MODO.armas)return;
+  if(!playing||gameOver||sunEggSeqging||!CFG_MODO.armas)return;
   var tgt=missileTarget();
-  if(!tgt){floater('Sem alvo travado — mire num inimigo','#FFD75E');return;}
+  var sunTgt=sunEggArmed&&!sunEggSeqging?sunAimTarget():null;
+  if(!tgt&&!sunTgt){floater('Sem alvo travado — mire num inimigo','#FFD75E');return;}
+  if(sunTgt)tgt=sunTgt;
   for(var i=0;i<missiles.length;i++){
     var ms=missiles[i];if(ms.life>0)continue;
     ms.life=9;ms.target=tgt;
@@ -1131,6 +1137,21 @@ function updateMissiles(dt){
     var ms=missiles[i];if(ms.life<=0)continue;
     ms.life-=dt;
     var tgt=ms.target;
+    if(tgt&&tgt.userData&&tgt.userData.isSun){
+      if(ms.life<=0||ms.m.position.distanceToSquared(sunSprite.position)<90000){
+        if(ms.m.position.distanceToSquared(sunSprite.position)<90000){
+          spawnBurst(sunSprite.position,9,0xffb968,10,0.7,8,0);
+          sunEggRegister(12);
+        }
+        ms.life=0;ms.m.visible=false;ms.target=null;continue;
+      }
+      _mv.copy(sunSprite.position).sub(ms.m.position).normalize();_mv2.copy(ms.v).normalize();
+      if(_mv2.angleTo(_mv)>0.0001)_mv2.lerp(_mv,clamp(2.6*dt/Math.max(_mv2.angleTo(_mv),0.01),0,1)).normalize();
+      ms.v.copy(_mv2).multiplyScalar(Math.min(ms.v.length()+150*dt,180));
+      ms.m.position.addScaledVector(ms.v,dt);ms.m.lookAt(_mv.copy(ms.m.position).add(ms.v));
+      ms.trailT-=dt;if(ms.trailT<=0){ms.trailT=0.02;var tpS=trailPool[trailIdx%trailPool.length];trailIdx++;tpS.s.position.copy(ms.m.position);tpS.s.visible=true;tpS.s.material.color.set(0xe8ddc8);tpS.life=tpS.max=0.7;tpS.s.material.opacity=0.4;tpS.s.scale.set(1.1,1.1,1);}
+      continue;
+    }
     if(tgt&&enemies.indexOf(tgt)===-1)tgt=null;
     if(ms.life<=0||!tgt){
       if(tgt&&ms.m.position.distanceToSquared(tgt.position)<170){
@@ -1214,6 +1235,12 @@ function spawnEnemy(){
 
 /* ---------- estado do jogo ---------- */
 var playing=false,gameOver=false;
+var sunEggArmed=false,sunEggHits=0,sunEggSeqging=false,sunEggWorldGrey=false,sunEggSeqT=0,sunEggEndShown=false;
+var sunEggFlash=document.getElementById('sunEggFlash'),sunEggTarget=new THREE.Vector3();
+function sunEggRegister(amount){
+  if(!sunEggArmed||sunEggSeqging||!playing||gameOver)return;
+  sunEggHits+=amount;if(sunEggHits>=60)startSunEggSequence();
+}
 var hull=100,score=0,kills=0,combo=0;
 var speed=52,throttle=0.55;
 var yaw=0,pitch=0,rollVis=0;
@@ -1436,7 +1463,7 @@ function applyBloom(on){
   [player].concat(enemies).forEach(function(j){
     j.userData.glows.forEach(function(o){o.visible=on;});
   });
-  sunSprite.visible=on;
+  sunSprite.visible=!sunEggWorldGrey;
 }
 function applySkelTo(root,on){
   if(!root||!root.traverse)return;
@@ -1675,20 +1702,72 @@ function explodeAt(pos,big){
   shake=Math.min(1.4,shake+(big?0.7:0.3));
 }
 function damage(amount){
-  if(gameOver||!playing||spawnProtection>0||!CFG_MODO.dano)return;
+  if(gameOver||!playing||sunEggSeqging||spawnProtection>0||!CFG_MODO.dano)return;
   hull-=amount;dmgFlash=1;shake=Math.min(1.2,shake+0.25);
   if(hull<=0){hull=0;endGame();}
 }
 
 function endGame(){
+  if(sunEggSeqging){
+    /* O easter egg só mostra a tela final quando a animação termina. */
+    playing=false;
+    return;
+  }
   gameOver=true;playing=false;
   explodeAt(player.position,true);
   player.visible=false;
   if(engineGain)engineGain.gain.value=0;
-  el.endsummary.innerHTML='Pontuação: <b>'+score+'</b> &nbsp;•&nbsp; Abates: <b>'+kills+'</b><br><span style="font-size:14px;opacity:.85">'+CFG_MAPA.nome+' • '+CFG_MODO.nome+' • '+Math.round(modoTempo)+'s de voo</span>';
-  setTimeout(function(){el.endscreen.classList.remove('hidden');},900);
+  el.endsummary.innerHTML=(sunEggWorldGrey?'O sol se apagou. A cidade virou cinzas.<br>':'')+'Pontuação: <b>'+score+'</b> &nbsp;•&nbsp; Abates: <b>'+kills+'</b><br><span style="font-size:14px;opacity:.85">'+CFG_MAPA.nome+' • '+CFG_MODO.nome+' • '+Math.round(modoTempo)+'s de voo</span>';
+  setTimeout(function(){if(gameOver&&!sunEggSeqging)el.endscreen.classList.remove('hidden');},900);
 }
 
+function sunScreenPos(){
+  if(!sunSprite.visible)return null;
+  var v3=sunSprite.position.clone().project(camera);
+  if(v3.z>1||v3.z<-1)return null;
+  var worldRadius=sunSprite.scale.x*0.5;
+  var dist=Math.max(1,sunSprite.position.distanceTo(camera.position));
+  var radius=worldRadius/(dist*Math.tan(THREE.MathUtils.degToRad(camera.fov*0.5)))*innerHeight*0.5;
+  return {x:(v3.x*0.5+0.5)*innerWidth,y:(-v3.y*0.5+0.5)*innerHeight,r:Math.max(12,radius)};
+}
+function sunAimTarget(){
+  var ss=sunScreenPos();
+  if(!ss)return null;
+  var d=Math.hypot(innerWidth*0.5-ss.x,innerHeight*0.5-ss.y);
+  return d<Math.max(24,ss.r*0.85)?sunSprite:null;
+}
+function sunEggGreyWorld(){
+  sunEggWorldGrey=true;document.body.classList.add('sun-ash');
+  scene.fog.color.setHex(0x757b82);scene.fog.density=0.0026;
+  renderer.toneMappingExposure=0.72;
+  sun.intensity=0.22;sun.color.setHex(0xbfc5ca);
+  groundMat.color.setHex(0x777777);
+  snowPts.visible=false;sunSprite.visible=false;
+}
+function showSunEggEnd(){
+  if(sunEggEndShown)return;sunEggEndShown=true;
+  gameOver=true;playing=false;player.visible=false;document.body.classList.remove('sun-cinematic');
+  if(engineGain)engineGain.gain.value=0;
+  el.endsummary.innerHTML='O sol se apagou. A cidade virou cinzas.<br>Pontuação: <b>'+score+'</b> &nbsp;•&nbsp; Abates: <b>'+kills+'</b><br><span style="font-size:14px;opacity:.85">'+CFG_MAPA.nome+' • '+CFG_MODO.nome+' • '+Math.round(modoTempo)+'s de voo</span>';
+  el.endscreen.classList.remove('hidden');
+}
+function startSunEggSequence(){
+  if(!sunEggArmed||sunEggSeqging||gameOver||!playing)return;
+  var ss=sunScreenPos();
+  sunEggSeqging=true;sunEggSeqT=0;sunEggWorldGrey=false;
+  firing=false;touchFiring=false;player.visible=false;
+  document.body.classList.add('sun-cinematic');
+  if(engineGain)engineGain.gain.value=0;
+  if(ss){sunEggFlash.style.setProperty('--sun-x',ss.x+'px');sunEggFlash.style.setProperty('--sun-y',ss.y+'px');}
+  sunEggFlash.style.opacity='1';
+  sunEggTarget.copy(player.position).add(new THREE.Vector3(0,0,-180));
+  explodeAt(sunSprite.position,true);
+  for(var i=0;i<4;i++){
+    var blast=new THREE.Vector3(player.position.x+(i-1.5)*42,8,player.position.z-80-i*85);
+    spawnBurst(blast,15,0xffa346,20,2,7,1);
+  }
+  noiseBurst(1.1,0.95,320);beep(90,1.2,'sawtooth',0.24,38);
+}
 function resetGame(){
   enemies.forEach(function(e){scene.remove(e);});
   enemies=[];
@@ -1701,6 +1780,15 @@ function resetGame(){
   yaw=0;pitch=0;rollVis=0;speed=52;throttle=0.55;
   hull=100;score=0;kills=0;combo=0;spawnT=2.5;spawnProtection=4;shake=0;dmgFlash=0;gameOver=false;
   modoTempo=0;modoObstaculos=0;modoProximoObstaculo=90;
+  sunEggSeqging=false;sunEggWorldGrey=false;sunEggSeqT=0;sunEggEndShown=false;sunEggHits=0;
+  sunEggFlash.style.opacity='0';document.body.classList.remove('sun-cinematic');
+  sunSprite.visible=true;
+  sunEggArmed=(mapaAtual==='rio');
+  document.body.classList.remove('sun-ash');
+  el.endscreen.classList.add('hidden');
+  scene.fog.color.setHex(CFG_MAPA.ceu);scene.fog.density=CFG_MAPA.nevoa;
+  renderer.toneMappingExposure=1.18;
+  sun.intensity=1.5;sun.color.setHex(0xfff2d8);
   groundMat.color.setHex(CFG_MAPA.chao);
   groundMat.map=CFG_MAPA.rio?snowTex:grassTex;groundMat.needsUpdate=true;
   ground.position.z=0;
@@ -1718,8 +1806,14 @@ function resetGame(){
 var tmpV=new THREE.Vector3(),tmpV2=new THREE.Vector3(),tmpV3=new THREE.Vector3();
 function playerShoot(dt){
   fireCd-=dt;
-  if(!CFG_MODO.armas||!firing||fireCd>0)return;
+  if(!CFG_MODO.armas||!firing||fireCd>0||sunEggSeqging)return;
   fireCd=0.12;muzzle=1;
+  /* Segredo: só conta quando a mira está no sol e o jogador está atirando. */
+  if(sunEggArmed&&!sunEggSeqging&&playing&&!gameOver){
+    var sunScr=sunScreenPos();
+    /* A mira visível está no centro, não em __aimX/__aimY da assistência. */
+    if(sunScr&&Math.hypot(innerWidth*0.5-sunScr.x,innerHeight*0.5-sunScr.y)<Math.max(24,sunScr.r*0.85))sunEggRegister(2);
+  }
   [-4.2,4.2].forEach(function(off){
     tmpV.set(off,0.05,1.4);
     player.localToWorld(tmpV);
@@ -1755,7 +1849,7 @@ function animate(now){
   window.__aimY=lerp(window.__aimY||innerHeight*0.42,innerHeight*0.42-steerY*innerHeight*0.3,dt*5);
   steerY=lerp(steerY,ty,1-Math.pow(0.0015,dt));
 
-  if(playing&&!gameOver){
+  if(playing&&!gameOver&&!sunEggSeqging){
     spawnProtection=Math.max(0,spawnProtection-dt);
     var targetYaw=steerX*0.55;
     var targetPitch=steerY*0.38-0.02;
@@ -1880,7 +1974,7 @@ function animate(now){
     e.rotateZ(u.rol);
     e.userData.wingL.rotation.z=Math.sin(u.wob)*0.25+u.rol*0.2;
     e.userData.wingR.rotation.z=Math.sin(u.wob)*0.25+u.rol*0.2;
-    if(playing&&u.cd<=0&&distP0<330&&distP0>42){
+    if(playing&&!sunEggSeqging&&u.cd<=0&&distP0<330&&distP0>42){
       u.cd=rand(1.15,1.85);
       tmpV.copy(player.position);
       tmpV.x+=rand(-8,8)-u.vel.x*0.22;tmpV.y+=rand(-6,6);
@@ -1907,7 +2001,7 @@ function animate(now){
       }
       u.passed=true;
     }
-    if(playing&&distP<11){
+    if(playing&&!sunEggSeqging&&distP<11){
       explodeAt(e.position,true);
       damage(26);
       scene.remove(e);enemies.splice(ei,1);continue;
@@ -2045,6 +2139,22 @@ function animate(now){
   sun.position.set(player.position.x-260,420,player.position.z-180);
   rimLight.position.set(player.position.x-150,90,player.position.z+160);
 
+  /* Primeiro o clarão; depois a câmera contempla a cidade em cinzas. */
+  if(sunEggSeqging){
+    sunEggSeqT+=dt;
+    if(sunEggSeqT<1.5){
+      var white=sunEggSeqT<0.25?1:clamp(1-(sunEggSeqT-0.25)/1.25,0,1);
+      sunEggFlash.style.opacity=String(white);
+      camera.position.copy(camPos);camera.lookAt(sunSprite.position);
+    }else{
+      sunEggFlash.style.opacity='0';
+      if(!sunEggWorldGrey)sunEggGreyWorld();
+      camPos.lerp(tmpV.set(player.position.x,player.position.y+65,player.position.z+120),1-Math.pow(0.08,dt));
+      camera.position.copy(camPos);camera.lookAt(sunEggTarget);
+      if(sunEggSeqT>=6.5)showSunEggEnd();
+    }
+    renderFrame();return;
+  }
   /* câmera perseguição suave */
   tmpV.set(-Math.sin(yaw)*0.4,0.30,Math.cos(yaw)*0.4);
   tmpV2.copy(player.position).addScaledVector(tmpV.multiplyScalar(24),1);
@@ -2098,7 +2208,7 @@ var mapButtons=document.querySelectorAll('[data-map]'),modeButtons=document.quer
 mapButtons.forEach(function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-map');if(!MAPAS[id])return;mapaAtual=id;CFG_MAPA=MAPAS[id];selectChoice(mapButtons,'data-map',id);});});
 modeButtons.forEach(function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-mode');if(!MODOS[id])return;modoAtual=id;CFG_MODO=MODOS[id];selectChoice(modeButtons,'data-mode',id);});});
 selectChoice(mapButtons,'data-map',mapaAtual);selectChoice(modeButtons,'data-mode',modoAtual);
-document.getElementById('menubtn').addEventListener('click',function(){playing=false;gameOver=false;el.endscreen.classList.add('hidden');el.startscreen.classList.remove('hidden');if(engineGain)engineGain.gain.value=0;});
+document.getElementById('menubtn').addEventListener('click',function(){sunEggSeqging=false;sunEggWorldGrey=false;document.body.classList.remove('sun-ash','sun-cinematic');sunEggFlash.style.opacity='0';sunSprite.visible=true;renderer.toneMappingExposure=1.18;sun.intensity=1.5;sun.color.setHex(0xfff2d8);groundMat.color.setHex(CFG_MAPA.chao);snowPts.visible=!!CFG_MAPA.rio;scene.fog.color.setHex(CFG_MAPA.ceu);scene.fog.density=CFG_MAPA.nevoa;playing=false;gameOver=false;el.endscreen.classList.add('hidden');el.startscreen.classList.remove('hidden');if(engineGain)engineGain.gain.value=0;});
 /* botões de início/reinício */
 document.getElementById('startbtn').addEventListener('click',function(){
   try{initAudio();if(AC&&AC.state==='suspended')AC.resume();}catch(_){}
